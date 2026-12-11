@@ -1,13 +1,15 @@
 // 网络边缘：HTTP 静态文件 + WebSocket。系统时钟只在这里读取，作为时间戳送进模拟核心。
 import { createServer } from 'node:http';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { extname, join, normalize } from 'node:path';
+import { basename, extname, join, normalize } from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { createSimulation, type SimInput } from './core/simulation.ts';
 import { createBridgeLink, type RawPort } from './bridge-link.ts';
 import { encode } from './core/protocol.ts';
 import { defaultLayout, validateLayout, type Layout } from './core/layout.ts';
+import { createRecorder, parseRecording, type Recorder } from './recording.ts';
+import { createReplayer, type Replayer } from './replay.ts';
 
 export interface ServerOptions {
   port: number;
@@ -16,6 +18,10 @@ export interface ServerOptions {
   staticDir: string;
   now: () => number;
   /** 桥接板串口；不提供则为手动模式 */
+  /** 以回放模式启动，载入这份录制文件 */
+  replayFile?: string;
+  /** 回放推进的墙钟周期，默认 50ms */
+  replayTickMs?: number;
   bridge?: { open: () => Promise<RawPort>; retryMs?: number; heartbeatMs?: number };
 }
 
@@ -47,6 +53,40 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   let lastT = 0;
   const stamp = () => (lastT = Math.max(lastT, opts.now() - t0));
 
+  // 录制：把进入实时核心的每条输入（上行字节、用户操作、链路状态）带服务端时间戳落盘
+  const recDir = join(opts.dataDir, 'recordings');
+  const listRecordings = () => (existsSync(recDir) ? readdirSync(recDir).filter((f) => f.endsWith('.jsonl')).sort() : []);
+  let recorder: Recorder | undefined;
+  let recFile: string | null = null;
+  let recStart = 0;
+  const flushRec = () => { if (recorder && recFile) appendFileSync(recFile, recorder.drain()); };
+  const startRecording = () => {
+    if (recorder) return;
+    mkdirSync(recDir, { recursive: true });
+    recStart = stamp();
+    recFile = join(recDir, `rec-${new Date(Date.now()).toISOString().replace(/[:.]/g, '-')}.jsonl`);
+    recorder = createRecorder(sim.layout());
+    // 补录开始时刻的状态，使回放能从同样的起点重现
+    const w = sim.world();
+    recorder.append({ t: 0, kind: 'link', up: w.bridge.link });
+    for (const a of ['x', 'y1', 'y2'] as const) recorder.append({ t: 0, kind: 'axisSteps', axis: a, steps: w.axes[a].steps });
+    for (const c of ['right', 'left'] as const) recorder.append({ t: 0, kind: 'setClaw', claw: c, grip: w.claws[c] });
+    for (const s of ['rightDetect', 'leftDetect', 'finishSensor'] as const)
+      if (w.forced[s] !== 'auto') recorder.append({ t: 0, kind: 'forceSensor', sensor: s, mode: w.forced[s] });
+    flushRec();
+  };
+  const stopRecording = () => { flushRec(); recorder = undefined; recFile = null; };
+  const applyLive = (input: SimInput) => {
+    sim.apply(input);
+    if (recorder) { recorder.append({ ...input, t: Math.max(0, input.t - recStart) }); flushRec(); }
+  };
+
+  // 回放：载入后暂时取代实时世界；退出后回到实时/手动
+  let replayer: Replayer | undefined;
+  let lastTick = 0;
+  const loadReplay = (text: string) => { stopRecording(); replayer = createReplayer(parseRecording(text)); lastTick = opts.now(); };
+  if (opts.replayFile) loadReplay(readFileSync(opts.replayFile, 'utf8'));
+
   const http = createServer(async (req, res) => {
     const path = normalize(decodeURIComponent((req.url ?? '/').split('?')[0]!)).replace(/^(\.\.[/\\])+/, '');
     const file = join(opts.staticDir, path === '/' || path === '.' ? 'index.html' : path);
@@ -60,7 +100,16 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   });
   const wss = new WebSocketServer({ server: http, path: '/ws' });
   const clients = new Set<WebSocket>();
-  const stateMsg = () => JSON.stringify({ type: 'state', world: sim.world(), layout: sim.layout(), serverT: stamp() });
+  const stateMsg = () => {
+    const session = {
+      mode: replayer ? 'replay' : opts.bridge ? 'live' : 'manual',
+      recording: { active: !!recorder, file: recFile ? basename(recFile) : null, count: recorder?.count ?? 0 },
+      replay: replayer ? replayer.status() : null,
+      recordings: listRecordings(),
+    };
+    if (replayer) return JSON.stringify({ type: 'state', world: replayer.world(), layout: replayer.layout(), serverT: replayer.status().positionMs, session });
+    return JSON.stringify({ type: 'state', world: sim.world(), layout: sim.layout(), serverT: stamp(), session });
+  };
   const broadcast = () => { const m = stateMsg(); for (const c of clients) c.send(m); };
 
   // 桥接板：上行字节进核心；回送输出变化立即下发，并按心跳周期重发（固件超时会回到安全默认）
@@ -80,15 +129,24 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       open: opts.bridge.open,
       retryMs: opts.bridge.retryMs ?? 1000,
       onStatus: (up) => {
-        sim.apply({ t: stamp(), kind: 'link', up });
+        applyLive({ t: stamp(), kind: 'link', up });
         if (up) { lastSent = -1; sendOutputs(); }
         dirty = true; broadcast(); lastBroadcast = Date.now(); dirty = false;
       },
-      onBytes: (bytes) => { sim.apply({ t: stamp(), kind: 'upstream', bytes }); dirty = true; flush(); },
+      onBytes: (bytes) => { applyLive({ t: stamp(), kind: 'upstream', bytes }); dirty = true; flush(); },
     });
     // 心跳：重发回送输出，同时推送状态以刷新数据新鲜度
     timers.push(setInterval(() => { sendOutputs(); dirty = true; flush(); }, opts.bridge.heartbeatMs ?? 200));
   }
+
+  timers.push(setInterval(() => {
+    if (!replayer) return;
+    const now = opts.now();
+    const wasPlaying = replayer.status().playing;
+    replayer.advance(now - lastTick);
+    lastTick = now;
+    if (wasPlaying) broadcast();
+  }, opts.replayTickMs ?? 50));
 
   wss.on('connection', (ws) => {
     clients.add(ws);
@@ -97,9 +155,36 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     ws.on('message', (data) => {
       try {
         const msg = JSON.parse(String(data));
+        if (msg.type === 'record') {
+          if (replayer) throw new Error('回放模式下不能录制');
+          if (msg.cmd === 'start') startRecording();
+          else if (msg.cmd === 'stop') stopRecording();
+          else throw new Error('未知录制命令');
+          broadcast();
+          return;
+        }
+        if (msg.type === 'replay') {
+          if (msg.cmd === 'load') {
+            const name = basename(String(msg.file ?? ''));
+            const file = join(recDir, name);
+            if (name !== msg.file || !name.endsWith('.jsonl') || !existsSync(file)) throw new Error(`找不到录制文件：${msg.file}`);
+            loadReplay(readFileSync(file, 'utf8'));
+          } else if (msg.cmd === 'exit') replayer = undefined;
+          else {
+            if (!replayer) throw new Error('当前不在回放模式');
+            if (msg.cmd === 'play') { lastTick = opts.now(); replayer.play(); }
+            else if (msg.cmd === 'pause') replayer.pause();
+            else if (msg.cmd === 'speed') replayer.setSpeed(Number(msg.speed));
+            else if (msg.cmd === 'seek') replayer.seek(Number(msg.ms));
+            else throw new Error('未知回放命令');
+          }
+          broadcast();
+          return;
+        }
         if (msg.type !== 'op') throw new Error('未知消息类型');
+        if (replayer) throw new Error('回放模式下不接受操作，请先退出回放');
         const op = { ...msg.op, t: stamp() } as SimInput;
-        sim.apply(op);
+        applyLive(op);
         if (link) link.write(encode({ type: 'setOutputs', outputs: sim.outputs() }));
         if (op.kind === 'setLayout') writeFileSync(layoutFile, JSON.stringify(sim.layout(), null, 2));
         broadcast();
@@ -115,6 +200,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     port: typeof addr === 'object' && addr ? addr.port : opts.port,
     close: () => new Promise<void>((resolve) => {
       timers.forEach(clearInterval);
+      stopRecording();
       link?.close();
       for (const c of clients) c.terminate();
       wss.close(() => http.close(() => resolve()));
