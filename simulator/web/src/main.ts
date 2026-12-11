@@ -4,6 +4,7 @@ import { BEAM_Y, defaultViewBox, projectX, projectY } from './geometry.ts';
 
 const NS = 'http://www.w3.org/2000/svg';
 let world: WorldState | undefined;
+let serverT = 0;
 let layout: Layout | undefined;
 let ws: WebSocket;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -223,9 +224,11 @@ function renderTab(rebuild: boolean) {
         row.append(r);
         box.append(row);
       }
+      box.append(el('h4', {}, 'IO 电平（回送输出 0 = 触发）'), el('div', { 'data-testid': 'io-list' }));
       body.append(box);
     }
     if (world) {
+      updateIoList(body.querySelector('[data-testid=io-list]')!);
       for (const [c, label] of CLAWS) {
         const b = body.querySelector(`[data-claw=${c}]`)!;
         b.setAttribute('aria-pressed', String(world.claws[c]));
@@ -245,6 +248,42 @@ function renderTab(rebuild: boolean) {
   }
 }
 
+function updateIoList(host: Element) {
+  if (!world) return;
+  if (host.children.length !== world.io.length) {
+    host.replaceChildren(...world.io.map((e) => {
+      const row = el('div', { class: 'io-row', 'data-io-name': e.name });
+      row.append(el('span', { class: 'led' }), el('span', { class: 'io-pin' }, e.pin), el('span', {}, `${e.label}（${e.dir === 'in' ? '单片机输出' : '回送'}）`), el('span', { class: 'io-lvl' }));
+      return row;
+    }));
+  }
+  world.io.forEach((e, i) => {
+    const row = host.children[i]!;
+    const led = row.querySelector('.led')!;
+    led.className = `led ${e.level === null ? '' : 'l' + e.level}`;
+    row.querySelector('.io-lvl')!.textContent = e.level === null ? '—' : String(e.level);
+    row.setAttribute('data-level', e.level === null ? '' : String(e.level));
+  });
+}
+
+function updateBridge() {
+  const b = $('bridge');
+  if (!world) return;
+  const br = world.bridge;
+  let text: string;
+  let bad = false;
+  if (!br.link) { text = '桥接板：未连接'; bad = true; }
+  else if (br.lastSnapshotT === null) { text = '桥接板：已连接，等待数据'; bad = true; }
+  else {
+    const age = Math.max(0, serverT - br.lastSnapshotT);
+    bad = age > 500;
+    text = `桥接板：已连接 · ${bad ? '数据已过期 ' + (age / 1000).toFixed(1) + ' s' : '数据 ' + Math.round(age) + ' ms 前'}`;
+  }
+  b.textContent = text;
+  b.classList.toggle('bad', bad);
+  b.dataset.state = !br.link ? 'down' : bad ? 'stale' : 'fresh';
+}
+
 // ---------- 现场布局 ----------
 const FIELDS: [string, string][] = [
   ['beamLength', '横梁长度 mm'], ['y1y2Spacing', 'Y1-Y2 间距 mm'],
@@ -255,6 +294,7 @@ const FIELDS: [string, string][] = [
   ['laser.offsetRight', '激光偏移 mm'], ['laser.rangeMin', '量程下限 mm'], ['laser.rangeMax', '量程上限 mm'],
   ['axes.x.stepsPerMm', 'X 步数/mm'], ['axes.x.minMm', 'X 最小行程 mm'], ['axes.x.maxMm', 'X 最大行程 mm'],
   ['axes.y1.stepsPerMm', 'Y1 步数/mm'], ['axes.y1.minMm', 'Y1 最小行程 mm'], ['axes.y1.maxMm', 'Y1 最大行程 mm'],
+  ['startMm.x', 'X 上电位置 mm'], ['startMm.y1', 'Y1 上电位置 mm'], ['startMm.y2', 'Y2 上电位置 mm'],
   ['axes.y2.stepsPerMm', 'Y2 步数/mm'], ['axes.y2.minMm', 'Y2 最小行程 mm'], ['axes.y2.maxMm', 'Y2 最大行程 mm'],
 ];
 const getPath = (o: any, p: string) => p.split('.').reduce((a, k) => a[k], o);
@@ -298,6 +338,7 @@ function connect() {
     }
     const layoutChanged = JSON.stringify(m.layout) !== drawnLayout;
     world = m.world;
+    serverT = m.serverT ?? 0;
     layout = m.layout;
     if (layoutChanged) {
       drawnLayout = JSON.stringify(m.layout);
@@ -305,6 +346,7 @@ function connect() {
     }
     updateCards();
     updateScene();
+    updateBridge();
     renderTab(layoutChanged && tab === '现场布局');
   };
 }
