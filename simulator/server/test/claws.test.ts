@@ -200,3 +200,11 @@ test('桥接板快照带来的越界同样识别（核心输入可回放）', ()
   sim.apply({ t: T, kind: 'upstream', bytes: encode({ type: 'snapshot', tUs: 10_000, x: 0, y1: 0, y2: -20, inputs: 0b1100, outputs: SAFE_OUTPUTS }) });
   assert.deepEqual(kinds(sim), ['overTravel']);
 });
+
+test('桥接板爪输入电平没变化时，不覆盖网页上的手动爪操作', () => {
+  const sim = fresh();
+  claw(sim, 'right', true);
+  T += 10;
+  sim.apply({ t: T, kind: 'upstream', bytes: encode({ type: 'snapshot', tUs: T * 1000, x: 0, y1: 0, y2: 0, inputs: 0b1100, outputs: SAFE_OUTPUTS }) });
+  assert.equal(sim.world().claws.right, true);
+});

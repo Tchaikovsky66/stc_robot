@@ -63,9 +63,12 @@ export function validateLayout(l: unknown): string[] {
   for (const k of ['pickup', 'process', 'finish'] as const) num(o.stations?.[k], `stations.${k}`);
   num(o.limits?.xRight, 'limits.xRight');
   num(o.limits?.xLeft, 'limits.xLeft');
-  num(o.antiCollisionX, 'antiCollisionX');
-  num(o.clawTolerance?.align, 'clawTolerance.align', true);
-  num(o.clawTolerance?.depth, 'clawTolerance.depth', true);
+  // 旧录制与旧存档没有这几个字段，缺省时由 withDefaults 补齐
+  if (o.antiCollisionX !== undefined) num(o.antiCollisionX, 'antiCollisionX');
+  if (o.clawTolerance !== undefined) {
+    num(o.clawTolerance.align, 'clawTolerance.align', true);
+    num(o.clawTolerance.depth, 'clawTolerance.depth', true);
+  }
   num(o.drops?.end, 'drops.end', true);
   num(o.drops?.process, 'drops.process', true);
   num(o.rotor?.diameter, 'rotor.diameter', true);
@@ -82,4 +85,10 @@ export function validateLayout(l: unknown): string[] {
     if (o.axes?.[a] && o.axes[a].minMm >= o.axes[a].maxMm) errs.push(`axes.${a} 的最小行程必须小于最大行程`);
   }
   return errs;
+}
+
+/** 给旧版布局（录制文件、存档）补上后来新增的字段，返回新对象 */
+export function withDefaults(l: Layout): Layout {
+  const d = defaultLayout();
+  return { ...structuredClone(l), antiCollisionX: l.antiCollisionX ?? d.antiCollisionX, clawTolerance: l.clawTolerance ?? d.clawTolerance };
 }

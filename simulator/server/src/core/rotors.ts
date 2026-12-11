@@ -26,6 +26,8 @@ export interface RotorStore {
   placeAtStation(id: number, station: StationName, t: number): boolean;
   remove(id: number): void;
   clear(): void;
+  /** 整体恢复（录制起点补录用）：id 之后继续递增 */
+  load(list: { id: number; place: RotorPlace; since: number }[]): void;
 }
 
 export function createRotorStore(): RotorStore {
@@ -57,6 +59,10 @@ export function createRotorStore(): RotorStore {
     },
     remove(id) { rotors = rotors.filter((r) => r.id !== id); },
     clear() { rotors = []; },
+    load(list) {
+      rotors = list.map((r) => ({ ...r, place: { ...r.place } }));
+      nextId = rotors.reduce((m, r) => Math.max(m, r.id), 0) + 1;
+    },
   };
 }
 

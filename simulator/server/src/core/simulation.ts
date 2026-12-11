@@ -1,7 +1,9 @@
 // 模拟核心（Seam 1）：纯逻辑，不依赖串口、网络、系统时钟。时间只来自输入里的 t（毫秒）。
-import { type AxisName, type Layout, validateLayout } from './layout.ts';
+import { type AxisName, type Layout, validateLayout, withDefaults } from './layout.ts';
 import { createDecoder, type BridgeMessage } from './protocol.ts';
-import { createRotorStore, laserReading, rotorGeometry, clawWorldX, type ClawName, type RotorState, type StationName } from './rotors.ts';
+import { createRotorStore, laserReading, rotorGeometry, clawWorldX, type ClawName, type RotorPlace, type RotorState, type StationName } from './rotors.ts';
+import { createMotionTracker, type MotionView } from './motion.ts';
+import { createScreenListener, type ScreenState } from './screen.ts';
 import { INPUTS, OUTPUTS, SAFE_OUTPUTS, outputBit, type InputName } from './io.ts';
 
 export type { ClawName, RotorState, StationName } from './rotors.ts';
@@ -25,6 +27,7 @@ export type SimInput = { t: number } & (
   | { kind: 'takeFinished' } // 下游立即取走成品位转子
   | { kind: 'setTakeAway'; delayMs: number | null } // 成品位有转子后延时取走；null 关闭
   | { kind: 'forceIncoming' } // 等待来料时强制继续
+  | { kind: 'setRotors'; rotors: { id: number; place: RotorPlace; since: number }[] } // 整体恢复转子（录制起点补录）
   | { kind: 'preset'; name: Preset } // 预置场景，用于独立验收传感器
 );
 
@@ -79,7 +82,9 @@ export interface WorldState {
   claws: Record<ClawName, boolean>;
   forced: Record<SensorName, ForceMode>;
   bridge: BridgeState;
+  screen: ScreenState;
   io: IoEntry[];
+  motion: MotionView;
 }
 
 export interface Simulation {
@@ -94,7 +99,7 @@ export interface Simulation {
 }
 
 export function createSimulation(initial: Layout): Simulation {
-  let layout = structuredClone(initial);
+  let layout = withDefaults(initial);
   let t = 0;
   const steps: Record<AxisName, number> = { x: 0, y1: 0, y2: 0 };
   const claws: Record<ClawName, boolean> = { right: false, left: false };
@@ -216,7 +221,9 @@ export function createSimulation(initial: Layout): Simulation {
     if (flow.forceIncomingUntil !== null && t >= flow.forceIncomingUntil) flow.forceIncomingUntil = null;
   };
 
+  const motion = createMotionTracker({ stepsPerMm: (a) => layout.axes[a].stepsPerMm });
   const decoder = createDecoder();
+  const screen = createScreenListener();
   const bridge: BridgeState = { link: false, lastSnapshotT: null, snapshots: 0, crcErrors: 0, droppedBytes: 0, screenBytes: 0, edges: [] };
   let inputs: number | null = null;
   let usLast: number | null = null;
@@ -229,9 +236,15 @@ export function createSimulation(initial: Layout): Simulation {
     return usBase;
   };
 
+  // 桥接板的爪输入只在电平变化时驱动爪状态，这样网页上的手动操作不会被未变化的电平覆盖
+  let lastBridgeBits = 0;
   const syncClaws = (bits: number) => {
-    setClawState('right', ((bits >> INPUTS.findIndex((i) => i.name === 'clawRight')) & 1) === 1);
-    setClawState('left', ((bits >> INPUTS.findIndex((i) => i.name === 'clawLeft')) & 1) === 1);
+    const changed = bits ^ lastBridgeBits;
+    lastBridgeBits = bits;
+    for (const [name, c] of [['clawRight', 'right'], ['clawLeft', 'left']] as const) {
+      const i = INPUTS.findIndex((x) => x.name === name);
+      if ((changed >> i) & 1) setClawState(c, ((bits >> i) & 1) === 1);
+    }
   };
   const onMessage = (m: BridgeMessage) => {
     switch (m.type) {
@@ -240,7 +253,7 @@ export function createSimulation(initial: Layout): Simulation {
         steps.x = m.x; steps.y1 = m.y1; steps.y2 = m.y2;
         inputs = m.inputs;
         syncClaws(m.inputs);
-        unwrapUs(m.tUs);
+        motion.push(unwrapUs(m.tUs) / 1000, { x: m.x, y1: m.y1, y2: m.y2 });
         bridge.snapshots++;
         bridge.lastSnapshotT = t;
         checkMotion(prevX);
@@ -260,6 +273,7 @@ export function createSimulation(initial: Layout): Simulation {
       }
       case 'screen':
         bridge.screenBytes += m.data.length;
+        screen.push(m.data, t);
         break;
       case 'setOutputs':
         break; // 下行消息，上行流里不应出现
@@ -322,6 +336,9 @@ export function createSimulation(initial: Layout): Simulation {
           flow.forceIncomingUntil = t + FORCE_INCOMING_MS;
           log('强制来料');
           break;
+        case 'setRotors':
+          rotorStore.load(input.rotors);
+          break;
         case 'preset':
           rotorStore.clear();
           if (input.name === 'pickupLoaded' || input.name === 'pickupAndFinish') rotorStore.add('pickup', t);
@@ -360,7 +377,7 @@ export function createSimulation(initial: Layout): Simulation {
         case 'setLayout': {
           const errs = validateLayout(input.layout);
           if (errs.length) throw new Error(`现场布局不合法：${errs.join('；')}`);
-          layout = structuredClone(input.layout);
+          layout = withDefaults(input.layout);
           for (const a of ['x', 'y1', 'y2'] as const) steps[a] = clampSteps(a, steps[a]);
           break;
         }
@@ -377,7 +394,7 @@ export function createSimulation(initial: Layout): Simulation {
       return {
         rotors: rotorStates(), accidents: accidents.map((a) => ({ ...a, world: { ...a.world } })), antiCollision: mmOf('x') >= layout.antiCollisionX, events: events.map((e) => ({ ...e })), flow: { ...flow },
         t, axes: { x: axis('x'), y1: axis('y1'), y2: axis('y2') }, claws: { ...claws }, forced: { ...forced },
-        bridge: { ...bridge, edges: bridge.edges.map((e) => ({ ...e })) }, io,
+        bridge: { ...bridge, edges: bridge.edges.map((e) => ({ ...e })) }, screen: screen.state(), io, motion: motion.view(),
       };
     },
     layout: () => structuredClone(layout),

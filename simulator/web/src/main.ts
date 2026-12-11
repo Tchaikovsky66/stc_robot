@@ -1,11 +1,20 @@
 import type { Layout, AxisName } from '../../server/src/core/layout.ts';
 import type { WorldState, ClawName, SensorName, ForceMode } from '../../server/src/core/simulation.ts';
+import { renderCurves } from './curves.ts';
 import { BEAM_Y, defaultViewBox, projectX, projectY } from './geometry.ts';
 
 const NS = 'http://www.w3.org/2000/svg';
 let world: WorldState | undefined;
 let serverT = 0;
 let layout: Layout | undefined;
+interface Session {
+  mode: 'live' | 'manual' | 'replay';
+  recording: { active: boolean; file: string | null; count: number };
+  replay: null | { positionMs: number; durationMs: number; playing: boolean; speed: number };
+  recordings: string[];
+}
+let session: Session | undefined;
+let seeking = false; // 正在拖动进度条时不被服务端推送覆盖
 let ws: WebSocket;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const el = (tag: string, attrs: Record<string, string> = {}, text?: string) => {
@@ -23,6 +32,10 @@ const sv = (tag: string, attrs: Record<string, string | number> = {}, text?: str
 
 function send(op: Record<string, unknown>) {
   if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'op', op }));
+}
+
+function sendCmd(type: 'record' | 'replay', cmd: string, extra: Record<string, unknown> = {}) {
+  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type, cmd, ...extra }));
 }
 
 // ---------- 轴卡片 ----------
@@ -294,6 +307,11 @@ function renderTab(rebuild: boolean) {
         ? [...world.accidents].reverse().map((a) => el('div', { class: 'card', style: 'border-color:#d62828;color:#d62828', 'data-testid': 'accident-row' }, `${(a.t / 1000).toFixed(2)}s  ${a.text}  @(${a.world.x.toFixed(0)}, ${a.world.y.toFixed(0)})`))
         : [el('p', { class: 'hint' }, '没有事故')]));
     }
+  } else if (tab === '曲线') {
+    renderCurves(body, world?.motion, rebuild);
+  } else if (tab === '离线') {
+    if (rebuild || !body.querySelector('[data-offline]')) renderOffline(body);
+    updateOffline(body);
   } else if (tab === '现场布局') {
     if (rebuild || !body.querySelector('[data-layout]')) renderLayoutForm(body);
   } else if (rebuild) {
@@ -345,6 +363,77 @@ function renderFlow(body: HTMLElement) {
   body.append(box);
 }
 
+// ---------- 离线：录制与回放 ----------
+const SPEEDS = [0.25, 0.5, 1, 2, 4, 8];
+const fmtMs = (ms: number) => `${(ms / 1000).toFixed(2)} s`;
+
+function renderOffline(body: HTMLElement) {
+  body.replaceChildren();
+  const box = el('div', { 'data-offline': '1' });
+  // 录制
+  const rec = el('div', { class: 'card', 'data-testid': 'rec-box' });
+  rec.append(el('h4', {}, '录制实时运行'), el('div', { 'data-testid': 'rec-status' }));
+  const recBtn = el('button', { 'data-testid': 'rec-toggle' });
+  recBtn.addEventListener('click', () => sendCmd('record', session?.recording.active ? 'stop' : 'start'));
+  rec.append(recBtn);
+  // 回放
+  const rp = el('div', { class: 'card', 'data-testid': 'replay-box' });
+  rp.append(el('h4', {}, '回放'), el('div', { 'data-testid': 'replay-list' }));
+  const ctl = el('div', { class: 'row', 'data-testid': 'replay-controls' });
+  const play = el('button', { 'data-testid': 'replay-play' });
+  play.addEventListener('click', () => sendCmd('replay', session?.replay?.playing ? 'pause' : 'play'));
+  const speed = el('select', { 'aria-label': '回放速度', 'data-testid': 'replay-speed' }) as HTMLSelectElement;
+  for (const v of SPEEDS) speed.append(el('option', { value: String(v) }, `${v}×`));
+  speed.addEventListener('change', () => sendCmd('replay', 'speed', { speed: Number(speed.value) }));
+  const exit = el('button', { 'data-testid': 'replay-exit' }, '退出回放');
+  exit.addEventListener('click', () => sendCmd('replay', 'exit'));
+  ctl.append(play, speed, exit);
+  const slider = el('input', { type: 'range', min: '0', max: '0', step: '10', value: '0', 'aria-label': '回放进度', 'data-testid': 'replay-seek' }) as HTMLInputElement;
+  slider.addEventListener('pointerdown', () => { seeking = true; });
+  const done = () => { seeking = false; };
+  slider.addEventListener('pointerup', done);
+  slider.addEventListener('pointercancel', done);
+  slider.addEventListener('input', () => sendCmd('replay', 'seek', { ms: Number(slider.value) }));
+  rp.append(ctl, slider, el('div', { 'data-testid': 'replay-pos' }));
+  box.append(rec, rp);
+  body.append(box);
+}
+
+function updateOffline(body: HTMLElement) {
+  if (!session) return;
+  const q = (id: string) => body.querySelector(`[data-testid=${id}]`) as HTMLElement | null;
+  const replaying = session.mode === 'replay';
+  const recBox = q('rec-box')!;
+  recBox.hidden = replaying;
+  q('rec-status')!.textContent = session.recording.active ? `录制中：${session.recording.file}（${session.recording.count} 条）` : '未录制';
+  const toggle = q('rec-toggle')!;
+  toggle.textContent = session.recording.active ? '停止录制' : '开始录制';
+  toggle.classList.toggle('on', session.recording.active);
+  // 文件列表（回放中也可切换）
+  const list = q('replay-list')!;
+  const key = session.recordings.join('|');
+  if (list.dataset.key !== key) {
+    list.dataset.key = key;
+    list.replaceChildren(...(session.recordings.length ? session.recordings : []).map((f) => {
+      const b = el('button', { 'data-file': f }, `载入 ${f}`);
+      b.addEventListener('click', () => sendCmd('replay', 'load', { file: f }));
+      return b;
+    }));
+    if (!session.recordings.length) list.textContent = '（还没有录制文件）';
+  }
+  const ctl = q('replay-controls')!;
+  const slider = q('replay-seek') as HTMLInputElement;
+  ctl.hidden = slider.hidden = q('replay-pos')!.hidden = !replaying;
+  if (!replaying || !session.replay) return;
+  const r = session.replay;
+  q('replay-play')!.textContent = r.playing ? '暂停' : '播放';
+  q('replay-play')!.classList.toggle('on', r.playing);
+  (q('replay-speed') as HTMLSelectElement).value = String(r.speed);
+  slider.max = String(r.durationMs);
+  if (!seeking) slider.value = String(r.positionMs);
+  q('replay-pos')!.textContent = `${fmtMs(r.positionMs)} / ${fmtMs(r.durationMs)}`;
+}
+
 function updateIoList(host: Element) {
   if (!world) return;
   if (host.children.length !== world.io.length) {
@@ -375,6 +464,20 @@ function updateEdgeList(host: Element) {
   (host as HTMLElement).style.whiteSpace = 'pre-wrap';
   (host as HTMLElement).style.fontFamily = 'ui-monospace, monospace';
   (host as HTMLElement).style.fontSize = '.8rem';
+}
+
+const modeLabel = () => (session?.mode === 'replay' ? '回放模式' : session?.mode === 'live' ? '实时模式' : '手动模式');
+function updateScreen() {
+  if (!world) return;
+  const sc = world.screen;
+  $('step').textContent = sc.page === null ? modeLabel() : `第${sc.page}页 ${sc.stepName ?? '（工程中无此页）'}`;
+  const want = [0x0b, 0x24, 0x25].map((vp) => sc.vars.find((v) => v.vp === vp)).filter((v) => v);
+  $('screenvars').textContent = want.map((v) => `${v!.name} ${v!.value}`).join(' · ');
+}
+function updateStepBar() {
+  if (!session) return;
+  $('step').dataset.mode = session.mode;
+  if (world && world.screen.page === null) $('step').textContent = modeLabel();
 }
 
 function updateBridge() {
@@ -451,6 +554,8 @@ function connect() {
     world = m.world;
     serverT = m.serverT ?? 0;
     layout = m.layout;
+    session = m.session;
+    updateStepBar();
     if (layoutChanged) {
       drawnLayout = JSON.stringify(m.layout);
       drawScene();
@@ -458,6 +563,7 @@ function connect() {
     updateCards();
     updateScene();
     updateBridge();
+    updateScreen();
     renderTab(layoutChanged && tab === '现场布局');
   };
 }
