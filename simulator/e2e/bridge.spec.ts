@@ -16,6 +16,7 @@ test('桥接板数据：有符号步数、连接与新鲜度、IO 电平与引�
   const limit = page.locator('[data-io-name=y1Limit]');
   await expect(limit).toContainText('P3.4');
   await expect(limit).toHaveAttribute('data-level', '1'); // y1 在 100mm，限位未触发
+  await expect(page.getByTestId('edge-list')).toContainText('machineStart → 1  +20000 µs');
   await expect(page.getByTestId('bridge')).toHaveAttribute('data-state', 'stale', { timeout: 8000 });
   await expect(page.getByTestId('bridge')).toContainText('数据已过期');
 });

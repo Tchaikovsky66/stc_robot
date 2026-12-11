@@ -224,11 +224,12 @@ function renderTab(rebuild: boolean) {
         row.append(r);
         box.append(row);
       }
-      box.append(el('h4', {}, 'IO 电平（回送输出 0 = 触发）'), el('div', { 'data-testid': 'io-list' }));
+      box.append(el('h4', {}, 'IO 电平（回送输出 0 = 触发）'), el('div', { 'data-testid': 'io-list' }), el('h4', {}, '最近输入边沿（微秒时间戳；握手脉冲应相差约 20000 µs）'), el('div', { 'data-testid': 'edge-list' }));
       body.append(box);
     }
     if (world) {
       updateIoList(body.querySelector('[data-testid=io-list]')!);
+      updateEdgeList(body.querySelector('[data-testid=edge-list]')!);
       for (const [c, label] of CLAWS) {
         const b = body.querySelector(`[data-claw=${c}]`)!;
         b.setAttribute('aria-pressed', String(world.claws[c]));
@@ -264,6 +265,20 @@ function updateIoList(host: Element) {
     row.querySelector('.io-lvl')!.textContent = e.level === null ? '—' : String(e.level);
     row.setAttribute('data-level', e.level === null ? '' : String(e.level));
   });
+}
+
+function updateEdgeList(host: Element) {
+  if (!world) return;
+  const es = world.bridge.edges.slice(-10).reverse();
+  const lines = es.map((e, i) => {
+    const prev = world!.bridge.edges[world!.bridge.edges.length - 1 - i - 1];
+    const dt = prev ? `  +${e.tUs - prev.tUs} µs` : '';
+    return `${e.tUs} µs  ${e.name} → ${e.level}${dt}`;
+  });
+  host.textContent = lines.join('\n') || '（尚无边沿）';
+  (host as HTMLElement).style.whiteSpace = 'pre-wrap';
+  (host as HTMLElement).style.fontFamily = 'ui-monospace, monospace';
+  (host as HTMLElement).style.fontSize = '.8rem';
 }
 
 function updateBridge() {

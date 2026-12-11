@@ -12,6 +12,9 @@ const srv = await startServer({
     open: async () => {
       const p: RawPort = { onData: () => {}, onClose: () => {}, write: () => {}, close: () => clearInterval(tick) };
       const t0 = Date.now();
+      // 启动信号的 20ms 低脉冲
+      setTimeout(() => p.onData(encode({ type: 'edge', tUs: 300_000, inputs: 0b0101, changed: 0b1000 })), 300);
+      setTimeout(() => p.onData(encode({ type: 'edge', tUs: 320_000, inputs: 0b1101, changed: 0b1000 })), 320);
       const tick = setInterval(() => {
         if (Date.now() - t0 > 2000) return;
         p.onData(encode({ type: 'snapshot', tUs: (Date.now() - t0) * 1000, x: -400, y1: 2000, y2: 0, inputs: 0b1101, outputs: SAFE_OUTPUTS }));
