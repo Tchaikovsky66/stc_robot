@@ -218,3 +218,12 @@ test('桥接板爪输入电平没变化时，不覆盖网页上的手动爪操�
   sim.apply({ t: T, kind: 'upstream', bytes: encode({ type: 'snapshot', tUs: T * 1000, x: 0, y1: 0, y2: 0, inputs: 0b1100, outputs: SAFE_OUTPUTS }) });
   assert.equal(sim.world().claws.right, true);
 });
+
+test('事故同时写入事件日志并标为 accident，普通事件为 info', () => {
+  const sim = createSimulation(defaultLayout());
+  sim.apply({ t: 0, kind: 'feed' });
+  sim.apply({ t: 10, kind: 'setClaw', claw: 'right', grip: true });
+  const ev = sim.world().events;
+  assert.equal(ev.find((e) => e.text.includes('上游机械手放料'))?.kind, 'info');
+  assert.equal(ev.find((e) => e.text.includes('空夹'))?.kind, 'accident');
+});

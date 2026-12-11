@@ -72,7 +72,8 @@ export type AccidentKind =
 /** 机械事故：world 为事故发生处的世界坐标（X 向左为正、Y 向下为正，mm），供正视图标红定位 */
 export interface Accident { id: number; t: number; kind: AccidentKind; text: string; world: { x: number; y: number } }
 
-export interface SimEvent { t: number; text: string }
+/** 带时间戳的事件日志；kind=accident 表示机械事故（网页标红）。 */
+export interface SimEvent { t: number; kind: 'info' | 'accident'; text: string }
 export interface FlowState {
   upstreamAt: number | null; // 最近一次上游机械手放料的核心时间 ms
   downstreamAt: number | null; // 最近一次下游机械手取走
@@ -138,13 +139,13 @@ export function createSimulation(initial: Layout): Simulation {
 
   const rotorStore = createRotorStore();
   const events: SimEvent[] = [];
-  const log = (text: string) => { events.push({ t, text }); if (events.length > EVENT_LOG) events.shift(); };
+  const log = (text: string, kind: SimEvent['kind'] = 'info') => { events.push({ t, kind, text }); if (events.length > EVENT_LOG) events.shift(); };
   const accidents: Accident[] = [];
   let nextAccidentId = 1;
   const accident = (kind: AccidentKind, text: string, world: { x: number; y: number }) => {
     accidents.push({ id: nextAccidentId++, t, kind, text, world });
     if (accidents.length > EVENT_LOG) accidents.shift();
-    log(`事故：${text}`);
+    log(`事故：${text}`, 'accident');
   };
   const clawPos = (c: ClawName) => {
     const mm = mmAll();

@@ -120,6 +120,21 @@ test('事故：Y1 未回顶部就移动 X，正视图标红定位，事故页列
   await card(page, 'x').getByRole('button', { name: '-10mm' }).click();
 });
 
+test('日志：事件带时间戳按新到旧列出，事故行标红', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByTestId('conn')).toHaveText('已连接');
+  await page.getByRole('tab', { name: '日志' }).click();
+  await expect(page.locator('#tabBody')).not.toContainText('后续工单');
+  await card(page, 'y1').getByRole('button', { name: '+10mm' }).click();
+  await card(page, 'x').getByRole('button', { name: '+10mm' }).click();
+  const first = page.getByTestId('log-row').first();
+  await expect(first).toContainText('撞机');
+  await expect(first).toHaveAttribute('data-kind', 'accident');
+  await expect(first).toContainText(/\d+\.\d{2}s/);
+  await card(page, 'y1').getByRole('button', { name: '-10mm' }).click(); // 复位，避免影响其他用例
+  await card(page, 'x').getByRole('button', { name: '-10mm' }).click();
+});
+
 test('急停按钮拉低单片机急停输入（IO 面板 0），再按复位；加工设备异常可注入并在页面与 IO 显示', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByTestId('conn')).toHaveText('已连接');

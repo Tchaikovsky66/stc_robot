@@ -48,3 +48,5 @@ button.big { width:100%; min-height:72px; font-size:1.4rem; font-weight:700; bac
 #estop { background:var(--warn); color:#fff; border-color:var(--warn); font-weight:700; min-height:48px; min-width:72px; }
 #estop[aria-pressed="true"] { background:#111; border-color:var(--warn); box-shadow:0 0 0 3px var(--warn); }
 .machine-state { font-size:1.2rem; font-weight:700; }
+.log-row { padding:6px 0; border-bottom:1px solid var(--line); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.log-accident { color:#d62828; font-weight:600; }

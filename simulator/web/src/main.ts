@@ -7,6 +7,7 @@ import { renderFlow, updateFlow } from './tab-flow.ts';
 import { renderMachine, updateMachine } from './tab-machine.ts';
 import { renderOffline, updateOffline } from './tab-offline.ts';
 import { renderLayoutForm } from './tab-layout.ts';
+import { renderLog } from './tab-log.ts';
 import { renderCurves } from './curves.ts';
 import { updateBridge, updateScreen, updateStepBar } from './stepbar.ts';
 
@@ -47,14 +48,13 @@ function renderTab(rebuild: boolean) {
     if (rebuild || !body.querySelector('[data-machine]')) renderMachine(body);
     if (app.world) updateMachine(body);
   } else if (tab === '事故') renderAccidents(body, rebuild);
+  else if (tab === '日志') renderLog(body, rebuild);
   else if (tab === '曲线') renderCurves(body, app.world?.motion, rebuild);
   else if (tab === '离线') {
     if (rebuild || !body.querySelector('[data-offline]')) renderOffline(body);
     updateOffline(body);
   } else if (tab === '现场布局') {
     if (rebuild || !body.querySelector('[data-layout]')) renderLayoutForm(body);
-  } else if (rebuild) {
-    body.replaceChildren(el('p', { class: 'hint' }, `${tab}：后续工单实现。`));
   }
 }
 
