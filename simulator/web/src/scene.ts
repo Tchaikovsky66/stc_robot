@@ -1,6 +1,7 @@
 import { BEAM_Y, defaultViewBox, projectX, projectY } from './geometry.ts';
 import { $, app, sv } from './common.ts';
 import { MACHINE_STATE } from './tab-machine.ts';
+import { VARIANTS, currentVariant, type MachineDrawing } from './machine.prototype.ts'; // PROTOTYPE
 
 // ---------- 正视图 ----------
 const view = document.getElementById('view') as unknown as SVGSVGElement;
@@ -8,6 +9,7 @@ let vb: [number, number, number, number] = [0, 0, 1, 1];
 let baseVb = vb;
 let accidentLayer: SVGGElement, antiText: SVGTextElement, machineText: SVGTextElement;
 let rotorLayer: SVGGElement, upstreamIcon: SVGGElement, downstreamIcon: SVGGElement;
+let machineProto: MachineDrawing | null = null; // PROTOTYPE
 let gantry: SVGGElement, y1rod: SVGRectElement, y2rod: SVGRectElement, claw1: SVGRectElement, claw2: SVGRectElement;
 
 const setVb = () => view.setAttribute('viewBox', vb.map((n) => +n.toFixed(2)).join(' '));
@@ -27,16 +29,21 @@ export function drawScene() {
     ['加工位', L.stations.process, String(L.stations.process)],
     ['成品位', L.stations.finish, String(L.stations.finish)],
   ];
+  const protoOn = !!currentVariant(); // PROTOTYPE：原型机身伸到地线下，加工位标签挪到机身下方
   for (const [name, wx, mm] of stations) {
     const x = projectX(L, wx);
+    const ly = protoOn && name === '加工位' ? floorY + 150 : floorY + 30;
     view.append(
       sv('line', { x1: x, x2: x, y1: BEAM_Y, y2: floorY, stroke: fg, 'stroke-dasharray': '6 8', 'stroke-width': 2 }),
-      sv('text', { x, y: floorY + 30, 'text-anchor': 'middle', 'font-size': 26, fill: 'currentColor' }, `${name} ${mm}`),
+      sv('text', { x, y: ly, 'text-anchor': 'middle', 'font-size': 26, fill: 'currentColor' }, `${name} ${mm}`),
     );
   }
   // 加工设备示意（按比例的占位外形）
-  view.append(sv('rect', { x: projectX(L, L.stations.process) - 120, y: floorY - 260, width: 240, height: 260, fill: 'none', stroke: fg, 'stroke-width': 3, 'stroke-dasharray': '2 6' }));
-  machineText = sv('text', { x: projectX(L, L.stations.process), y: floorY - 270, 'text-anchor': 'middle', 'font-size': 26, fill: 'currentColor', 'data-testid': 'machine-label' }) as SVGTextElement;
+  const pv = currentVariant(); // PROTOTYPE：?variant= 时换成原型画法
+  machineProto = pv ? VARIANTS[pv].draw(L, floorY) : null;
+  if (machineProto) view.append(machineProto.root);
+  else view.append(sv('rect', { x: projectX(L, L.stations.process) - 120, y: floorY - 260, width: 240, height: 260, fill: 'none', stroke: fg, 'stroke-width': 3, 'stroke-dasharray': '2 6' }));
+  machineText = sv('text', { x: projectX(L, L.stations.process), y: machineProto ? projectY(L.drops.process) - 280 : floorY - 270, 'text-anchor': 'middle', 'font-size': 26, fill: 'currentColor', 'data-testid': 'machine-label' }) as SVGTextElement;
   view.append(machineText);
   const wx = projectX(L, L.waitX);
   view.append(sv('text', { x: wx, y: BEAM_Y - 34, 'text-anchor': 'middle', 'font-size': 24, fill: 'currentColor' }, `等待位 X=${L.waitX}`));
@@ -67,7 +74,8 @@ export function drawScene() {
   antiText = sv('text', { x: projectX(L, L.antiCollisionX), y: BEAM_Y - 34, 'text-anchor': 'middle', 'font-size': 24, fill: 'currentColor', 'data-testid': 'anti-collision' }) as SVGTextElement;
   view.append(accidentLayer, antiText);
   baseVb = defaultViewBox(L);
-  if (vb[2] === 1) vb = [...baseVb];
+  if (machineProto) baseVb = [baseVb[0], baseVb[1], baseVb[2], baseVb[3] + 160]; // PROTOTYPE：机身伸到地线以下
+  if (vb[2] === 1 || machineProto) vb = [...baseVb];
   setVb();
 }
 
@@ -90,6 +98,7 @@ export function updateScene() {
     return g;
   }));
   const mv = app.world.machine;
+  machineProto?.update(mv); // PROTOTYPE
   machineText.textContent = `加工设备：${MACHINE_STATE[mv.state] ?? mv.state}${mv.state === 'processing' ? ` 剩余 ${(mv.remainingMs / 1000).toFixed(1)}s` : ''}`;
   machineText.setAttribute('fill', mv.state === 'fault' ? '#d62828' : 'currentColor');
   antiText.textContent = `防撞 ${app.world.antiCollision ? '已触发' : '正常'} X≥${L.antiCollisionX}`;

@@ -7,7 +7,8 @@
     "typecheck": "tsc -p server/tsconfig.json --noEmit && tsc -p web/tsconfig.json --noEmit",
     "test": "node --test server/test/*.test.ts",
     "test:e2e": "npm run build:web && playwright test",
-    "start": "npm run build:web && node server/src/main.ts"
+    "start": "npm run build:web && node server/src/main.ts",
+    "prototype:machine": "echo \"PROTOTYPE 加工设备画法：打开 http://localhost:${PORT:-8080}/?variant=A （←/→ 切换 A/B/C）\" && npm start"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.0",

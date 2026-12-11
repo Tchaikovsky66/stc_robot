@@ -10,6 +10,7 @@ import { renderLayoutForm } from './tab-layout.ts';
 import { renderLog } from './tab-log.ts';
 import { renderCurves } from './curves.ts';
 import { updateBridge, updateScreen, updateStepBar } from './stepbar.ts';
+import { mountSwitcher } from './machine.prototype.ts'; // PROTOTYPE
 
 const TABS = ['IO', '供料', '加工设备', '事故', '曲线', '日志', '现场布局', '离线'];
 let tab = 'IO';
@@ -92,5 +93,6 @@ $('estop').addEventListener('click', () => app.world && send({ kind: 'setEstop',
 buildCards();
 buildTabs();
 setupViewGestures();
+mountSwitcher(() => { drawScene(); updateScene(); }); // PROTOTYPE
 renderTab(true);
 connect();
