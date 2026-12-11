@@ -185,7 +185,10 @@ export function createSimulation(initial: Layout): Simulation {
     const mm = mmAll();
     const tip = Math.max(mm.y1, mm.y2);
     if (steps.x !== prevX) {
-      const lowered = (['y1', 'y2'] as const).filter((a) => mm[a] > EPS);
+      // 端面检测高度带（转子顶面上方一点）内允许 X 移动：固件检测时 Y1 就停在这个高度向右扫
+      const end = layout.drops.end;
+      const scanBand = (a: 'y1' | 'y2') => mm[a] >= end - (layout.scanClearance ?? 5) - EPS && mm[a] <= end + EPS;
+      const lowered = (['y1', 'y2'] as const).filter((a) => mm[a] > EPS && !scanBand(a));
       if (lowered.length === 0) collisionLatched = false;
       else if (!collisionLatched || t - lastXMoveT >= COLLISION_GAP_MS) {
         accident('collision', `撞机：X 移动时 ${lowered.map((a) => AXIS_LABEL[a]).join('、')} 未回到顶部`, { x: mm.x, y: tip });
@@ -329,8 +332,9 @@ export function createSimulation(initial: Layout): Simulation {
     if (bridge.snapshots > 0) {
       if (mmOf('x') <= layout.limits.xRight + EPS) set('xRightLimit', 0);
       if (mmOf('x') >= layout.limits.xLeft - EPS) set('xLeftLimit', 0);
-      if (mmOf('y1') <= EPS) set('y1Limit', 0);
-      if (mmOf('y2') <= EPS) set('y2Limit', 0);
+      const yTop = layout.limits.yTop ?? 0;
+      if (mmOf('y1') <= yTop + EPS) set('y1Limit', 0);
+      if (mmOf('y2') <= yTop + EPS) set('y2Limit', 0);
     }
     const rotors = rotorStates();
     const mm = mmAll();

@@ -543,7 +543,7 @@ function updateBridge() {
 const FIELDS: [string, string][] = [
   ['beamLength', '横梁长度 mm'], ['y1y2Spacing', 'Y1-Y2 间距 mm'],
   ['stations.pickup', '取料位 mm'], ['stations.process', '加工位 mm'], ['stations.finish', '成品位 mm'],
-  ['waitX', '等待位 X mm'], ['limits.xRight', 'X 右限位 mm'], ['limits.xLeft', 'X 左限位 mm'], ['antiCollisionX', '防撞位置 X mm'], ['clawTolerance.align', '爪对中容差 mm'], ['clawTolerance.depth', '爪高度容差 mm'],
+  ['waitX', '等待位 X mm'], ['limits.xRight', 'X 右限位 mm'], ['limits.xLeft', 'X 左限位 mm'], ['limits.yTop', 'Y 零位限位 mm'], ['antiCollisionX', '防撞位置 X mm'], ['clawTolerance.align', '爪对中容差 mm'], ['clawTolerance.depth', '爪高度容差 mm'], ['scanClearance', '端面检测高度带 mm'],
   ['drops.end', '两端下降 mm'], ['drops.process', '加工位下降 mm'],
   ['rotor.diameter', '转子直径 mm'], ['rotor.length', '转子长度 mm'],
   ['laser.offsetRight', '激光偏移 mm'], ['laser.rangeMin', '量程下限 mm'], ['laser.rangeMax', '量程上限 mm'], ['laser.mountAbove', '激光高出爪尖 mm'],

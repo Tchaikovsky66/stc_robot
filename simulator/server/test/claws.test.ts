@@ -162,6 +162,16 @@ test('撞机：X 不动时升降轴下降是正常的；回到顶部后 X 移动
   assert.deepEqual(kinds(sim), []);
 });
 
+test('撞机：端面检测高度带（转子顶面上方 5mm 内）X 可以移动，更深一点就算撞机', () => {
+  const sim = fresh();
+  at(sim, 'y1', 47); // 固件端面检测：Y1 下到 两端上下距离-3mm 再向右扫
+  for (let i = 1; i <= 5; i++) { T += 10; steps(sim, 'x', i * 20); }
+  assert.deepEqual(kinds(sim), []);
+  at(sim, 'y1', 40);
+  T += 10; steps(sim, 'x', 200);
+  assert.deepEqual(kinds(sim), ['collision']);
+});
+
 test('撞机：停下之后再次带着下降轴移动，算新的一次事故', () => {
   const sim = fresh();
   at(sim, 'y1', 100);
@@ -177,7 +187,7 @@ test('超行程：轴越过行程范围时报告，回到范围内再越界才�
   steps(sim, 'y1', 400 * 20 + 40);
   assert.deepEqual(kinds(sim), ['overTravel']);
   steps(sim, 'y1', 100);
-  steps(sim, 'y1', -20);
+  steps(sim, 'y1', -220); // 默认 Y 行程到 -10mm（零位限位），再往上 1mm 越界
   assert.deepEqual(kinds(sim), ['overTravel', 'overTravel']);
 });
 
@@ -197,7 +207,7 @@ test('防撞传感器：X 越过防撞位置时状态触发并报告事故；回
 test('桥接板快照带来的越界同样识别（核心输入可回放）', () => {
   const sim = fresh();
   T = 10;
-  sim.apply({ t: T, kind: 'upstream', bytes: encode({ type: 'snapshot', tUs: 10_000, x: 0, y1: 0, y2: -20, inputs: 0b1100, outputs: SAFE_OUTPUTS }) });
+  sim.apply({ t: T, kind: 'upstream', bytes: encode({ type: 'snapshot', tUs: 10_000, x: 0, y1: 0, y2: -220, inputs: 0b1100, outputs: SAFE_OUTPUTS }) });
   assert.deepEqual(kinds(sim), ['overTravel']);
 });
 

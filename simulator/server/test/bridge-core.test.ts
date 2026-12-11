@@ -83,8 +83,8 @@ test('归零：Y1/Y2/X 依次触发限位并以 0 回送，退让 10mm 后释放
   const f = feeder(sim);
   const stray = (allowed: OutputName) => assert.deepEqual(active(sim).filter((n) => n !== allowed), [], `${allowed} 之外有信号触发`);
 
-  // Y1 向上 100mm = 2000 步到顶部：到达前 1，到达（步数 -2000）即 0
-  f.move('y1', -1980, 20, () => { assert.equal(level(sim, 'y1Limit'), 1); stray('y1Limit'); });
+  // Y1 向上到零位限位（默认 -10mm，即 110mm = 2200 步）：到达前 1，到达（步数 -2200）即 0
+  f.move('y1', -2180, 20, () => { assert.equal(level(sim, 'y1Limit'), 1); stray('y1Limit'); });
   f.move('y1', -20);
   assert.equal(level(sim, 'y1Limit'), 0);
   stray('y1Limit');
@@ -94,13 +94,13 @@ test('归零：Y1/Y2/X 依次触发限位并以 0 回送，退让 10mm 后释放
   assert.equal(level(sim, 'y1Limit'), 1);
   assert.deepEqual(active(sim), []);
 
-  f.move('y2', -2000, 20);
+  f.move('y2', -2200, 20);
   assert.deepEqual(active(sim), ['y2Limit']);
   f.move('y2', 200, 20);
   assert.deepEqual(active(sim), []);
 
-  // X 向右（步数减小）200 -> -30mm = -4600 步触发右限位
-  f.move('x', -4580, 20, () => assert.deepEqual(active(sim), []));
+  // X 向右（步数减小）200 -> -40mm = -4800 步触发右限位
+  f.move('x', -4780, 20, () => assert.deepEqual(active(sim), []));
   f.move('x', -20);
   assert.deepEqual(active(sim), ['xRightLimit']);
   f.move('x', 200, 20);

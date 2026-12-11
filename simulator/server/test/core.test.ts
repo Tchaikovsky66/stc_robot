@@ -16,7 +16,7 @@ test('手动移动超出行程时被限制在行程内', () => {
   sim.apply({ t: 0, kind: 'manualMove', axis: 'y1', mm: 9999 });
   assert.equal(sim.world().axes.y1.mm, 400);
   sim.apply({ t: 1, kind: 'manualMove', axis: 'x', mm: -500 });
-  assert.equal(sim.world().axes.x.mm, -30);
+  assert.equal(sim.world().axes.x.mm, -40);
 });
 
 test('每个轴的步数/mm 可单独配置，换算跟着变', () => {

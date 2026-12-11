@@ -104,8 +104,8 @@ test('桥接板：上行快照推到网页，限位按布局回送到串口，�
   assert.equal(typeof m.serverT, 'number');
   assert.notEqual(m.world.bridge.lastSnapshotT, null);
 
-  // 回送：默认布局 startMm=0，y1=0 即在顶部 -> Y1 零位 0 有效
-  ports[0]!.onData(snap(0));
+  // 回送：默认布局 Y 零位限位在 -10mm（固件归零后退让 10mm 才是坐标 0）-> Y1 零位 0 有效
+  ports[0]!.onData(snap(-200));
   const lastOutputs = async (pred: (o: number) => boolean) => {
     for (let i = 0; i < 200; i++) {
       for (const f of createDecoder().push(Uint8Array.from(written.flatMap((w) => [...w])))) if (f.type === 'setOutputs' && pred(f.outputs)) return f.outputs;
@@ -114,7 +114,7 @@ test('桥接板：上行快照推到网页，限位按布局回送到串口，�
     throw new Error('没有收到期望的回送帧');
   };
   const y1Bit = OUTPUTS.findIndex((o) => o.name === 'y1Limit');
-  assert.equal(await lastOutputs((o) => ((o >> y1Bit) & 1) === 0), SAFE_OUTPUTS & ~MACHINE_OUTPUT_MASK & ~(1 << y1Bit) & ~(1 << OUTPUTS.findIndex((o) => o.name === 'y2Limit')));
+  assert.equal(await lastOutputs((o) => ((o >> y1Bit) & 1) === 0), SAFE_OUTPUTS & ~MACHINE_OUTPUT_MASK & ~(1 << y1Bit)); // 快照里 y2=0 不在 Y 零位限位（-10mm）上
 
   // 掉线：网页看到断开；重连后新数据继续更新
   ports[0]!.onClose();
