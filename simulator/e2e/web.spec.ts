@@ -42,8 +42,8 @@ test.describe('手机竖屏', () => {
   test('无横向滚动，可点区域不小于 48px', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByTestId('conn')).toHaveText('已连接');
-    for (const tab of ['IO', '加工设备', '事故', '曲线', '日志', '现场布局', '离线']) {
-      await page.getByRole('tab', { name: tab }).click();
+    for (const tab of await page.getByRole('tab').allTextContents()) {
+      await page.getByRole('tab', { name: tab, exact: true }).click();
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       expect(overflow, `${tab} 标签页横向溢出`).toBeLessThanOrEqual(0);
       const small = await page.evaluate(() =>
@@ -225,4 +225,16 @@ test('正视图加工设备（外圆精车机，状态优先）：按状态着�
   await expect(machine).toHaveAttribute('data-state', 'done');
   await expect(page.getByTestId('machine-progress')).toHaveAttribute('data-progress', '1');
   await sendOp(page, { kind: 'setMachine', machine: { state: 'idle', home: true, remainingMs: 0 } }); // 复位
+});
+
+test('每个标签页都有实际内容，不只是一行提示文字', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByTestId('conn')).toHaveText('已连接');
+  const tabs = await page.getByRole('tab').allTextContents();
+  expect(tabs.length).toBeGreaterThan(0);
+  for (const tab of tabs) {
+    await page.getByRole('tab', { name: tab, exact: true }).click();
+    // 只有一个 .hint 段落的页面就是占位（例如曾经的「日志：后续工单实现。」）
+    await expect(page.locator('#tabBody > *:not(.hint)'), `${tab} 标签页只有提示文字`).not.toHaveCount(0);
+  }
 });
