@@ -13,8 +13,8 @@ constexpr int DIR_PIN[AXIS_COUNT] = {35, 39, 33};  // X(P0.0) Y1(P0.3) Y2(P0.5)
 // 数字输入，位序与服务端 io.ts 的 INPUTS 一致
 constexpr int IN_COUNT = 4;
 constexpr int IN_PIN[IN_COUNT] = {
-    25,  // bit0 右吸爪 P4.4
-    26,  // bit1 左吸爪 P4.2
+    25,  // bit0 右爪 P4.4
+    26,  // bit1 左爪 P4.2
     27,  // bit2 加工设备急停信号 P2.3（空闲 1，20ms 低脉冲）
     14,  // bit3 加工设备启动信号 P2.4（空闲 1，20ms 低脉冲）
 };
@@ -31,8 +31,8 @@ constexpr int OUT_PIN[OUT_COUNT] = {
     21,  // bit3  Y2 零位 P3.5
     22,  // bit4  右检测 P3.3
     23,  // bit5  左检测 P3.6
-    0,   // bit6  成品位有工件 P1.6（strapping）
-    2,   // bit7  加工设备有无工件 P2.0（strapping）
+    0,   // bit6  成品位有转子 P1.6（strapping）
+    2,   // bit7  加工设备有无转子 P2.0（strapping）
     12,  // bit8  加工设备异常 P2.1（strapping：上电必须为低，禁止上拉）
     15,  // bit9  加工设备原位置 P2.2（strapping）
     4,   // bit10 急停输入 P3.2

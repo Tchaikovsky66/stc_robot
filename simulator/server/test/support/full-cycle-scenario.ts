@@ -4,7 +4,7 @@ import { defaultLayout } from '../../src/core/layout.ts';
 import { createRecorder } from '../../src/recording.ts';
 import { createFirmware } from './synthetic-firmware.ts';
 
-/** 两圈：首圈空设备分支（后门放行），第 2 圈换料（卡在等来料，操作员点强制来料）；之后空等下游取走成品 */
+/** 两圈：首圈空设备分支（后门放行），第 2 圈换料（卡在等来料，操作员点强制来料）；之后空等下游机械手取走成品 */
 export function recordFullCycle(): { text: string; sim: Simulation } {
   const layout = defaultLayout();
   const rec = createRecorder(layout);

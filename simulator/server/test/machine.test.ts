@@ -23,7 +23,7 @@ const withMachine = (tweak?: (l: Layout) => void) => {
 };
 const m = (sim: Simulation) => sim.world().machine;
 
-test('空闲且无转子：原位 0（有效），握手三路按固件极性读出 [有无工件 0, 异常 0, 原位 0]', () => {
+test('空闲且无转子：原位 0（有效），握手三路按固件极性读出 [有无转子 0, 异常 0, 原位 0]', () => {
   const sim = withMachine();
   assert.equal(m(sim).state, 'idle');
   assert.deepEqual(hand(sim), [0, 0, 0]);
@@ -61,7 +61,7 @@ test('加工中再来启动脉冲被忽略（不重新计时）', () => {
   assert.equal(m(sim).state, 'done');
 });
 
-test('加工位转子出现/消失，有无工件信号随之变化，世界状态也报告', () => {
+test('加工位转子出现/消失，有无转子信号随之变化，世界状态也报告', () => {
   const sim = withMachine();
   sim.apply({ t: 0, kind: 'preset', name: 'pickupLoaded' });
   const id = sim.world().rotors[0]!.id;
@@ -73,7 +73,7 @@ test('加工位转子出现/消失，有无工件信号随之变化，世界状�
   assert.equal(m(sim).hasRotor, false);
 });
 
-test('极性是布局选项：有无工件改成低有效后电平取反（规格里的全 0 有效规则）', () => {
+test('极性是布局选项：有无转子改成低有效后电平取反（规格里的全 0 有效规则）', () => {
   const sim = withMachine((l) => { l.machine.hasRotorActiveLevel = 0; });
   assert.equal(level(sim, 'machineHasRotor'), 1);
   sim.apply({ t: 0, kind: 'preset', name: 'pickupLoaded' });
@@ -139,7 +139,7 @@ test('强制来料与虚拟加工设备共存：强制期间三路全拉低（�
   const sim = withMachine((l) => { l.machine.processMs = 5000; });
   sim.apply({ t: 0, kind: 'preset', name: 'pickupLoaded' });
   sim.placeRotorAtStation(sim.world().rotors[0]!.id, 'process');
-  pulse(sim, 'machineStart', 100); // 加工中：有工件 1、异常 0、原位 1
+  pulse(sim, 'machineStart', 100); // 加工中：有转子 1、异常 0、原位 1
   assert.deepEqual(hand(sim), [1, 0, 1]);
   sim.apply({ t: 1000, kind: 'forceIncoming' });
   assert.deepEqual(hand(sim), [0, 0, 0]);

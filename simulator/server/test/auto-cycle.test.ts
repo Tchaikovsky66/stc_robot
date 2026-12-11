@@ -1,6 +1,6 @@
 // 未改动固件的一整轮自动循环（Seam 1）：合成固件字节流 + 模拟核心闭环。
 // 序列取自固件源码与 stc_robot-notes/auto-cycle.md：归零 -> 等来料 -> 端面检测 -> 右爪搬到加工位 -> 加工握手
-// -> 左爪取成品放到成品位 -> 下游取走。验证 IO 时序、转子流转、零事故。
+// -> 左爪取成品放到成品位 -> 下游机械手取走。验证 IO 时序、转子流转、零事故。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createSimulation, type Simulation } from '../src/core/simulation.ts';
@@ -51,7 +51,7 @@ function runCycles(layout: Layout, n: number, setup?: (sim: Simulation) => void,
   try {
     for (let i = 0; i < n; i++) {
       branches.push(fw.runCycle());
-      if (i === 0) fw.apply({ kind: 'feed' }); // 上游又放了第二个转子
+      if (i === 0) fw.apply({ kind: 'feed' }); // 上游机械手又放了第二个转子
     }
   } catch (e) {
     if (!(e instanceof Stall)) throw e;
@@ -63,7 +63,7 @@ const names = (fw: SyntheticFirmware) => fw.pinWrites.map((w) => `${w.pin}=${w.l
 
 test('两圈自动循环：首圈走空设备分支，次圈换料；转子 取料位 -> 右爪 -> 加工位 -> 左爪 -> 成品位 -> 取走，零事故', () => {
   const { sim, fw, trail, branches } = runCycles(defaultLayout(), 2, (s) => s.apply({ t: 0, kind: 'preset', name: 'pickupLoaded' }));
-  fw.idle(2000); // 成品位转子被下游延时取走
+  fw.idle(2000); // 成品位转子被下游机械手延时取走
   assert.deepEqual(sim.world().accidents, [], sim.world().accidents.map((a) => a.text).join('；'));
   assert.deepEqual(branches, ['B', 'A']);
   assert.deepEqual(trail.get(1), ['pickup', 'rightClaw', 'process', 'leftClaw', 'finish', 'taken']);
@@ -79,7 +79,7 @@ test('IO 时序：爪与握手脉冲的先后顺序与宽度', () => {
     'machineEstop=0', 'machineEstop=1', 'clawRight=0', 'clawLeft=0',
     // 第 1 圈（加工设备空）：端面检测后右爪抓取、加工位放下、启动
     'clawRight=1', 'clawRight=0', 'machineStart=0', 'machineStart=1',
-    // 第 2 圈（换料）：右爪抓取；左爪在加工位取成品；右爪放待加工件；启动；左爪在成品位放下
+    // 第 2 圈（换料）：右爪抓取；左爪在加工位取成品；右爪放待加工转子；启动；左爪在成品位放下
     'clawRight=1', 'clawLeft=1', 'clawRight=0', 'machineStart=0', 'machineStart=1', 'clawLeft=0',
   ]);
   const at = (pin: string, level: number, nth = 0) => fw.pinWrites.filter((w) => w.pin === pin && w.level === level)[nth]!.t;
@@ -104,7 +104,7 @@ test('归零与运行前复位后：X 到等待位、Y 在工作零位，坐标�
   assert.deepEqual(w.accidents, []);
 });
 
-test('已知偏差：「等待加工完成」第二个出口在加工中就放行（有工件 && 原位置=1 && 无异常），第 2 圈不等加工完成', () => {
+test('已知偏差：「等待加工完成」第二个出口在加工中就放行（有转子 && 原位置=1 && 无异常），第 2 圈不等加工完成', () => {
   let machine: { state: string; remainingMs: number } | null = null;
   const { sim } = runCycles(defaultLayout(), 2, (s) => s.apply({ t: 0, kind: 'preset', name: 'pickupLoaded' }), true, (page, fw) => {
     if (page === 31) machine = fw.sim.world().machine; // 左爪下去取成品的那一刻

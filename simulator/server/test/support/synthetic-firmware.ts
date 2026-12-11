@@ -127,7 +127,7 @@ export function createFirmware(sim: Simulation, opts: FirmwareOptions = {}) {
   }
 
   function 夹取(c: 'right' | 'left') { writePin(c === 'right' ? 'clawRight' : 'clawLeft', 1); delay(500); }
-  function 放工件(c: 'right' | 'left') { writePin(c === 'right' ? 'clawRight' : 'clawLeft', 0); delay(500); }
+  function 放转子(c: 'right' | 'left') { writePin(c === 'right' ? 'clawRight' : 'clawLeft', 0); delay(500); }
   /** 握手脉冲：低 20 ms 再高 20 ms（position.c:35-49） */
   function pulse(pin: 'machineEstop' | 'machineStart') { writePin(pin, 0); delay(20); writePin(pin, 1); delay(20); }
 
@@ -189,22 +189,22 @@ export function createFirmware(sim: Simulation, opts: FirmwareOptions = {}) {
     夹取('left');
     page(33); moveTo(p.等待处位置, 0, 0); page(34); delay(100);
   }
-  function 去加工设备放待加工工件() {
+  function 去加工设备放待加工转子() {
     page(35); moveTo(p.未加工到加工距离, 0, 0); page(36); delay(100);
     page(37); moveTo(p.未加工到加工距离, p.加工位置上下距离, 0); page(38);
-    放工件('right');
+    放转子('right');
     page(39); moveTo(p.未加工到加工距离, 0, 0);
   }
-  function 等待工件取走() {
+  function 等待转子取走() {
     page(40);
-    poll('等待工件取走', () => {
+    poll('等待转子取走', () => {
       if (out('finishSensor') === 1) { delay(20); return true; }
       return backdoor();
     });
   }
-  function 去成品位置放加工好工件() {
+  function 去成品位置放加工好转子() {
     page(43); moveTo(p.未加工到结束距离, 0, p.两端上下距离); page(44);
-    放工件('left');
+    放转子('left');
     page(45); moveTo(p.未加工到结束距离, 0, 0); page(46); delay(100);
   }
   function 回到等待位置() { page(47); moveTo(p.等待处位置, 0, 0); page(48); }
@@ -224,7 +224,7 @@ export function createFirmware(sim: Simulation, opts: FirmwareOptions = {}) {
       cur.x = 0;
       moveTo(p.等待处位置, 0, 0);
       pulse('machineEstop'); // 通知加工设备复位
-      放工件('right'); 放工件('left');
+      放转子('right'); 放转子('left');
     },
     /** 运行 1 圈 while(1)：返回本圈走的分支 */
     runCycle(): 'A' | 'B' {
@@ -235,19 +235,19 @@ export function createFirmware(sim: Simulation, opts: FirmwareOptions = {}) {
       if (out('machineHasRotor') === 1 && out('machineFault') === 0) { // position.c:576
         等待加工完成();
         去加工设备夹取已加工物料();
-        去加工设备放待加工工件();
+        去加工设备放待加工转子();
         pulse('machineStart');
-        等待工件取走();
-        去成品位置放加工好工件();
+        等待转子取走();
+        去成品位置放加工好转子();
         回到等待位置();
         return 'A';
       }
-      去加工设备放待加工工件();
+      去加工设备放待加工转子();
       pulse('machineStart');
       回到等待位置();
       return 'B';
     },
-    /** 让时间流逝（固件空等，例如等下游取走成品） */
+    /** 让时间流逝（固件空等，例如等下游机械手取走成品） */
     idle(ms: number) { for (let i = 0; i < ms / 10; i++) delay(10); },
     apply,
   };

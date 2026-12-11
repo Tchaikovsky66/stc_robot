@@ -1,7 +1,8 @@
 // Seam：迪文屏旁听。输入是屏幕 TXD 字节（可任意切分），断言页号/步骤名与变量写入。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createScreenListener } from '../src/core/screen.ts';
+import { readdirSync, existsSync } from 'node:fs';
+import { PAGE_NAMES, createScreenListener } from '../src/core/screen.ts';
 import { createSimulation } from '../src/core/simulation.ts';
 import { defaultLayout } from '../src/core/layout.ts';
 import { encode } from '../src/core/protocol.ts';
@@ -90,4 +91,18 @@ test('核心集成：上行流的屏幕帧（type 0x03）经 world().screen 暴�
   assert.equal(w.screen.vars.find((v) => v.vp === 0x0b)!.value, 50);
   assert.equal(w.bridge.screenBytes, f.length);
   assert.equal(w.screen.writes[0].t, 10);
+});
+
+test('PAGE_NAMES 与迪文工程 DWIN_SET 里的 N*.bmp 逐一对应（61/62 与 7/8 同名是工程本身如此）', () => {
+  const root = new URL('../../../dwin_project/', import.meta.url);
+  const proj = readdirSync(root).find((d) => existsSync(new URL(`${d}/DWIN_SET/`, root)));
+  assert.ok(proj, '找不到 dwin_project 下的工程');
+  const files = new Map<number, string>();
+  for (const f of readdirSync(new URL(`${proj}/DWIN_SET/`, root))) {
+    const m = /^(\d+)(.+)\.bmp$/.exec(f);
+    if (m) files.set(Number(m[1]), m[2]!);
+  }
+  assert.deepEqual(Object.fromEntries(files), PAGE_NAMES);
+  assert.equal(PAGE_NAMES[61], PAGE_NAMES[7]);
+  assert.equal(PAGE_NAMES[62], PAGE_NAMES[8]);
 });

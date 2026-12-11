@@ -124,7 +124,7 @@ test('成品位有转子时按延时取走；手动取走立即生效；关闭�
   assert.equal(rotorsAt(sim, 'finish').length, 1);
 });
 
-test('上下游动作时间写入世界状态，供网页做动画', () => {
+test('上下游机械手动作时间写入世界状态，供网页做动画', () => {
   const sim = createSimulation(defaultLayout());
   sim.apply({ t: 10, kind: 'feed' });
   assert.equal(sim.world().flow.upstreamAt, 10);

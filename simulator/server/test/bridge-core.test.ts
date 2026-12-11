@@ -71,7 +71,7 @@ test('IO 面板数据：带引脚名与中文含义，输入电平来自快照�
   f.snap();
   const io = sim.world().io;
   const claw = io.find((e) => e.name === 'clawRight')!;
-  assert.deepEqual([claw.pin, claw.label, claw.dir, claw.level], ['P4.4', '右吸爪（1=抓取）', 'in', 0]);
+  assert.deepEqual([claw.pin, claw.label, claw.dir, claw.level], ['P4.4', '右爪（1=抓取）', 'in', 0]);
   const lim = io.find((e) => e.name === 'xRightLimit')!;
   assert.deepEqual([lim.pin, lim.dir, lim.level], ['P1.3', 'out', 1]);
 });

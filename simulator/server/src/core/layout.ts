@@ -35,7 +35,7 @@ export interface Layout {
   startMm: Record<AxisName, number>;
   /**
    * 虚拟加工设备。processMs：一次加工时长。
-   * hasRotorActiveLevel / faultActiveLevel：P2.0「有无工件」、P2.1「异常」在"有效"时的电平。
+   * hasRotorActiveLevel / faultActiveLevel：P2.0「有无转子」、P2.1「异常」在"有效"时的电平。
    * 默认 1 / 1 是固件原生极性（position.c:576 `加工设备有无工件 && !加工设备异常` 才走"设备里有转子"分支），
    * 与"回送信号一律 0 有效"的规格不一致；原位 P2.2 始终是 0 = 在原位。详见 simulator/docs/machine-handshake.md。
    */

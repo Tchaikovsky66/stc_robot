@@ -24,9 +24,9 @@ export type SimInput = { t: number } & (
   | { kind: 'upstream'; bytes: Uint8Array } // 桥接板上行字节流（可任意切分）
   | { kind: 'link'; up: boolean } // 串口链路状态（由传输层报告）
   | { kind: 'tick' } // 仅推进时间（定时放料、延时取走）
-  | { kind: 'feed' } // 上游往取料位放一个转子
+  | { kind: 'feed' } // 上游机械手往取料位放一个转子
   | { kind: 'setFeeder'; intervalMs: number | null } // 定时放料；null 关闭
-  | { kind: 'takeFinished' } // 下游立即取走成品位转子
+  | { kind: 'takeFinished' } // 下游机械手立即取走成品位转子
   | { kind: 'setTakeAway'; delayMs: number | null } // 成品位有转子后延时取走；null 关闭
   | { kind: 'injectFault' } // 虚拟加工设备：注入异常
   | { kind: 'clearFault' }
@@ -69,8 +69,8 @@ export interface Accident { id: number; t: number; kind: AccidentKind; text: str
 
 export interface SimEvent { t: number; text: string }
 export interface FlowState {
-  upstreamAt: number | null; // 最近一次上游放料的核心时间 ms
-  downstreamAt: number | null; // 最近一次下游取走
+  upstreamAt: number | null; // 最近一次上游机械手放料的核心时间 ms
+  downstreamAt: number | null; // 最近一次下游机械手取走
   feederIntervalMs: number | null;
   takeAwayDelayMs: number | null;
   forceIncomingUntil: number | null;
@@ -216,18 +216,18 @@ export function createSimulation(initial: Layout): Simulation {
     return rotorStore.list().map((r) => ({ ...r, ...rotorGeometry(layout, r, mm) }));
   };
   const feed = () => {
-    if (rotorStore.add('pickup', t) === null) { log('取料位已有转子，上游放料被忽略'); return; }
+    if (rotorStore.add('pickup', t) === null) { log('取料位已有转子，上游机械手放料被忽略'); return; }
     flow.upstreamAt = t;
-    log('上游放料：取料位出现一个转子');
+    log('上游机械手放料：取料位出现一个转子');
   };
   const takeFinished = () => {
     const id = rotorStore.occupant('finish');
     if (id === null) return;
     rotorStore.remove(id);
     flow.downstreamAt = t;
-    log('下游取走成品位转子');
+    log('下游机械手取走成品位转子');
   };
-  /** 推进时间驱动的上下游动作 */
+  /** 推进时间驱动的上下游机械手动作 */
   const advance = () => {
     if (nextFeedAt !== null && flow.feederIntervalMs !== null && t >= nextFeedAt) {
       feed();
@@ -320,7 +320,7 @@ export function createSimulation(initial: Layout): Simulation {
 
   const EPS = 1e-9;
   const ACTIVE_ZERO = 0;
-  /** 信号"有效"时的电平：除加工设备有无工件/异常外一律 0 有效 */
+  /** 信号"有效"时的电平：除加工设备有无转子/异常外一律 0 有效 */
   const activeLevel = (name: SensorName): 0 | 1 =>
     name === 'machineHasRotor' ? layout.machine.hasRotorActiveLevel : name === 'machineFault' ? layout.machine.faultActiveLevel : ACTIVE_ZERO;
 

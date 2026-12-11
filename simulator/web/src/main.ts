@@ -130,8 +130,8 @@ function drawScene() {
     view.append(g);
     return g;
   };
-  upstreamIcon = robot(L.stations.pickup, 'upstream', '上游');
-  downstreamIcon = robot(L.stations.finish, 'downstream', '下游');
+  upstreamIcon = robot(L.stations.pickup, 'upstream', '上游机械手');
+  downstreamIcon = robot(L.stations.finish, 'downstream', '下游机械手');
   gantry = sv('g', { 'data-testid': 'gantry' }) as SVGGElement;
   y1rod = sv('rect', { width: 14, fill: '#2f6fbd', 'data-testid': 'y1' }) as SVGRectElement;
   y2rod = sv('rect', { width: 14, fill: '#2f6fbd', 'data-testid': 'y2' }) as SVGRectElement;
@@ -248,7 +248,7 @@ function buildTabs() {
 }
 
 const CLAWS: [ClawName, string][] = [['right', '右爪'], ['left', '左爪']];
-const SENSORS: [SensorName, string][] = [['rightDetect', '右检测'], ['leftDetect', '左检测'], ['finishSensor', '成品位传感器'], ['machineHasRotor', '加工设备有无工件（ON = 有工件）'], ['machineFault', '加工设备异常（ON = 异常）'], ['machineHome', '加工设备原位置（ON = 在原位）']];
+const SENSORS: [SensorName, string][] = [['rightDetect', '右检测'], ['leftDetect', '左检测'], ['finishSensor', '成品位传感器'], ['machineHasRotor', '加工设备有无转子（ON = 有转子）'], ['machineFault', '加工设备异常（ON = 异常）'], ['machineHome', '加工设备原位置（ON = 在原位）']];
 const MODES: [ForceMode, string][] = [['auto', '自动'], ['on', '强制 ON'], ['off', '强制 OFF']];
 
 function renderTab(rebuild: boolean) {
@@ -383,7 +383,7 @@ function renderMachine(body: HTMLElement) {
   const clear = el('button', { 'data-testid': 'machine-clear' }, '清除异常');
   clear.addEventListener('click', () => send({ kind: 'clearFault' }));
   g.append(inject, clear);
-  box.append(g, el('p', { class: 'hint' }, '单片机发 20ms 低脉冲（P2.4 启动、P2.3 急停）驱动设备。加工时长、有无工件/异常的有效电平在“现场布局”里设置；信号强制在 IO 标签页。'));
+  box.append(g, el('p', { class: 'hint' }, '单片机发 20ms 低脉冲（P2.4 启动、P2.3 急停）驱动设备。加工时长、有无转子/异常的有效电平在“现场布局”里设置；信号强制在 IO 标签页。'));
   body.append(box);
 }
 function updateMachine(body: HTMLElement) {
@@ -550,7 +550,7 @@ const FIELDS: [string, string][] = [
   ['axes.x.stepsPerMm', 'X 步数/mm'], ['axes.x.minMm', 'X 最小行程 mm'], ['axes.x.maxMm', 'X 最大行程 mm'],
   ['axes.y1.stepsPerMm', 'Y1 步数/mm'], ['axes.y1.minMm', 'Y1 最小行程 mm'], ['axes.y1.maxMm', 'Y1 最大行程 mm'],
   ['startMm.x', 'X 上电位置 mm'], ['startMm.y1', 'Y1 上电位置 mm'], ['startMm.y2', 'Y2 上电位置 mm'],
-  ['machine.processMs', '加工时长 ms'], ['machine.hasRotorActiveLevel', '有无工件有效电平（固件原生 1）'], ['machine.faultActiveLevel', '异常有效电平（固件原生 1）'],
+  ['machine.processMs', '加工时长 ms'], ['machine.hasRotorActiveLevel', '有无转子有效电平（固件原生 1）'], ['machine.faultActiveLevel', '异常有效电平（固件原生 1）'],
   ['axes.y2.stepsPerMm', 'Y2 步数/mm'], ['axes.y2.minMm', 'Y2 最小行程 mm'], ['axes.y2.maxMm', 'Y2 最大行程 mm'],
 ];
 const getPath = (o: any, p: string) => p.split('.').reduce((a, k) => a[k], o);
