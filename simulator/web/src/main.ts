@@ -310,7 +310,7 @@ function renderTab(rebuild: boolean) {
       body.firstElementChild!.append(el('p', { 'data-testid': 'anti-status' }), el('div', { 'data-testid': 'accident-list' }));
     }
     if (world) {
-      body.querySelector('[data-testid=anti-status]')!.textContent = `虚拟防撞传感器：${world.antiCollision ? '已触发' : '正常'}（输出位预留，固件暂不读）`;
+      body.querySelector('[data-testid=anti-status]')!.textContent = `虚拟防撞传感器：${world.antiCollision ? '已触发' : '正常'}（回送位 P3.7 随之变化，固件暂不读，也先不接线）`;
       body.querySelector('[data-testid=accident-list]')!.replaceChildren(...(world.accidents.length
         ? [...world.accidents].reverse().map((a) => el('div', { class: 'card', style: 'border-color:#d62828;color:#d62828', 'data-testid': 'accident-row' }, `${(a.t / 1000).toFixed(2)}s  ${a.text}  @(${a.world.x.toFixed(0)}, ${a.world.y.toFixed(0)})`))
         : [el('p', { class: 'hint' }, '没有事故')]));

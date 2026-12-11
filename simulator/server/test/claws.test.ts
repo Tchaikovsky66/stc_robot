@@ -191,7 +191,7 @@ test('超行程：轴越过行程范围时报告，回到范围内再越界才�
   assert.deepEqual(kinds(sim), ['overTravel', 'overTravel']);
 });
 
-test('防撞传感器：X 越过防撞位置时状态触发并报告事故；回送输出位保持预留（未触发）', () => {
+test('防撞传感器：X 越过防撞位置时状态触发并报告事故；回送输出位 P3.7 随之为 0（固件暂不读）', () => {
   const sim = fresh();
   steps(sim, 'x', 1110 * 20); // 越过左行程 1100，未到防撞 1120
   assert.equal(sim.world().antiCollision, false);
@@ -199,7 +199,7 @@ test('防撞传感器：X 越过防撞位置时状态触发并报告事故；回
   steps(sim, 'x', 1125 * 20);
   assert.equal(sim.world().antiCollision, true);
   assert.deepEqual(kinds(sim), ['overTravel', 'antiCollision']);
-  assert.equal(sim.world().io.find((e) => e.name === 'antiCollision')?.level, 1);
+  assert.equal(sim.world().io.find((e) => e.name === 'antiCollision')?.level, 0);
   steps(sim, 'x', 0);
   assert.equal(sim.world().antiCollision, false);
 });

@@ -5,7 +5,7 @@ import { createRotorStore, laserReading, rotorGeometry, clawWorldX, type ClawNam
 import { createMotionTracker, type MotionView } from './motion.ts';
 import { createMachine, type MachineView } from './machine.ts';
 import { createScreenListener, type ScreenState } from './screen.ts';
-import { INPUTS, OUTPUTS, SAFE_OUTPUTS, inputBit, outputActiveLevel, outputBit, safeOutputs, type InputName } from './io.ts';
+import { INPUTS, OUTPUTS, SAFE_OUTPUTS, inputBit, outputActiveLevel, outputBit, safeOutputs, type InputName, type OutputName } from './io.ts';
 
 export type { ClawName, RotorState, StationName } from './rotors.ts';
 export type Preset = 'empty' | 'pickupLoaded' | 'finishOccupied' | 'pickupAndFinish';
@@ -14,8 +14,9 @@ export type Preset = 'empty' | 'pickupLoaded' | 'finishOccupied' | 'pickupAndFin
  * （固件进入端面检测后右检测归还给几何），或超过这个时限（X 一直不动时兜底），先到者为准。
  */
 export const FORCE_INCOMING_MAX_MS = 10000;
-export type SensorName = 'rightDetect' | 'leftDetect' | 'finishSensor' | 'machineHasRotor' | 'machineFault' | 'machineHome';
-const SENSOR_NAMES: SensorName[] = ['rightDetect', 'leftDetect', 'finishSensor', 'machineHasRotor', 'machineFault', 'machineHome'];
+/** 可强制 ON/OFF/自动 的信号：全部 12 路回送输出（四个限位、检测、成品位、握手、急停输入、防撞传感器） */
+export type SensorName = OutputName;
+const SENSOR_NAMES: SensorName[] = OUTPUTS.map((o) => o.name);
 export type ForceMode = 'auto' | 'on' | 'off';
 
 export type SimInput = { t: number } & (
@@ -92,7 +93,7 @@ export interface WorldState {
   estopPressed: boolean;
   rotors: RotorState[];
   accidents: Accident[];
-  /** 虚拟防撞传感器状态（true = 已触发）；回送输出位仅预留 */
+  /** 虚拟防撞传感器状态（true = 已触发）；同时驱动回送输出 P3.7（固件暂不读） */
   antiCollision: boolean;
   events: SimEvent[];
   flow: FlowState;
@@ -332,25 +333,26 @@ export function createSimulation(initial: Layout): Simulation {
   /** 按布局与世界状态计算 12 路回送输出 */
   const computeOutputs = (): number => {
     let out = SAFE_OUTPUTS;
-    const set = (name: (typeof OUTPUTS)[number]['name'], level: 0 | 1) => { out = level ? out | (1 << outputBit(name)) : out & ~(1 << outputBit(name)); };
-    // 没收到过桥接板快照时位置未知，限位保持未触发（安全默认）
-    if (bridge.snapshots > 0) {
-      if (mmOf('x') <= layout.limits.xRight + EPS) set('xRightLimit', 0);
-      if (mmOf('x') >= layout.limits.xLeft - EPS) set('xLeftLimit', 0);
-      const yTop = layout.limits.yTop ?? 0;
-      if (mmOf('y1') <= yTop + EPS) set('y1Limit', 0);
-      if (mmOf('y2') <= yTop + EPS) set('y2Limit', 0);
-    }
+    const set = (name: OutputName, level: 0 | 1) => { out = level ? out | (1 << outputBit(name)) : out & ~(1 << outputBit(name)); };
     const rotors = rotorStates();
     const mm = mmAll();
     const mv = machine.view();
+    // 没收到过桥接板快照时位置未知，限位保持未触发（安全默认）
+    const known = bridge.snapshots > 0;
+    const yTop = layout.limits.yTop ?? 0;
     const auto: Record<SensorName, boolean> = {
+      xRightLimit: known && mm.x <= layout.limits.xRight + EPS,
+      xLeftLimit: known && mm.x >= layout.limits.xLeft - EPS,
+      y1Limit: known && mm.y1 <= yTop + EPS,
+      y2Limit: known && mm.y2 <= yTop + EPS,
       rightDetect: laserReading(layout, rotors, clawWorldX(layout, 'right', mm.x) - layout.laser.offsetRight, mm.y1) !== null,
       leftDetect: laserReading(layout, rotors, clawWorldX(layout, 'left', mm.x) + layout.laser.offsetRight, mm.y2) !== null,
       finishSensor: rotors.some((r) => r.place.kind === 'station' && r.place.station === 'finish'),
       machineHasRotor: rotors.some((r) => r.place.kind === 'station' && r.place.station === 'process'),
       machineFault: mv.state === 'fault',
       machineHome: mv.home,
+      estop: estopPressed,
+      antiCollision: mm.x >= layout.antiCollisionX - EPS,
     };
     for (const s of SENSOR_NAMES) {
       const f = forced[s];
@@ -359,7 +361,6 @@ export function createSimulation(initial: Layout): Simulation {
     }
     // 强制来料：右检测强制有效，盖过几何与 IO 强制；握手三路不受影响
     if (flow.forceIncomingUntil !== null) set('rightDetect', 0);
-    if (estopPressed) set('estop', 0);
     return out;
   };
 
