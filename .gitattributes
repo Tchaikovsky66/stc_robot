@@ -1,0 +1,2 @@
+# 生成的回放夹具：diff 只显示"已更改"；full-cycle-replay 测试保证它与重新生成的结果一致
+simulator/fixtures/*.jsonl -diff

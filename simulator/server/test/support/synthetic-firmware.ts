@@ -202,6 +202,8 @@ export function createFirmware(sim: Simulation, opts: FirmwareOptions = {}) {
       return backdoor();
     });
   }
+  // DEVIATION: 固件 `运行1` 的 `去成品位置放加工好工件`（lib/Motor/position.c:359）是空函数，左爪不会放下成品（#17）。
+  // 这里照搬旧 `运行()` 第 43–46 页的放成品动作，整轮循环测试因此验证的是补全后的流程。
   function 去成品位置放加工好转子() {
     page(43); moveTo(p.未加工到结束距离, 0, p.两端上下距离); page(44);
     放转子('left');

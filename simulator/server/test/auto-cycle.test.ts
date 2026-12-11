@@ -78,7 +78,7 @@ test('两圈自动循环：首圈走空设备分支，次圈换料；转子 取�
 test('IO 时序：爪与握手脉冲的先后顺序与宽度', () => {
   const { fw } = runCycles(defaultLayout(), 2, (s) => s.apply({ t: 0, kind: 'preset', name: 'pickupLoaded' }));
   assert.deepEqual(names(fw), [
-    // 启动：通知加工设备复位（20ms 低脉冲），两爪放开（引脚本来就是 0，固件仍会写）
+    // 启动：`通知加工设备复位`（急停信号，20ms 低脉冲），两爪放开（引脚本来就是 0，固件仍会写）
     'machineEstop=0', 'machineEstop=1', 'clawRight=0', 'clawLeft=0',
     // 第 1 圈（加工设备空）：端面检测后右爪抓取、加工位放下、启动
     'clawRight=1', 'clawRight=0', 'machineStart=0', 'machineStart=1',
