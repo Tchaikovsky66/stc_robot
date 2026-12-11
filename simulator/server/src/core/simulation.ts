@@ -1,7 +1,7 @@
 // 模拟核心（Seam 1）：纯逻辑，不依赖串口、网络、系统时钟。时间只来自输入里的 t（毫秒）。
 import { type AxisName, type Layout, validateLayout } from './layout.ts';
 import { createDecoder, type BridgeMessage } from './protocol.ts';
-import { createRotorStore, laserReading, rotorGeometry, clawWorldX, type ClawName, type RotorState, type StationName } from './rotors.ts';
+import { createRotorStore, laserReading, rotorGeometry, clawWorldX, type ClawName, type RotorPlace, type RotorState, type StationName } from './rotors.ts';
 import { createMotionTracker, type MotionView } from './motion.ts';
 import { createScreenListener, type ScreenState } from './screen.ts';
 import { INPUTS, OUTPUTS, SAFE_OUTPUTS, outputBit, type InputName } from './io.ts';
@@ -27,6 +27,7 @@ export type SimInput = { t: number } & (
   | { kind: 'takeFinished' } // 下游立即取走成品位转子
   | { kind: 'setTakeAway'; delayMs: number | null } // 成品位有转子后延时取走；null 关闭
   | { kind: 'forceIncoming' } // 等待来料时强制继续
+  | { kind: 'setRotors'; rotors: { id: number; place: RotorPlace; since: number }[] } // 整体恢复转子（录制起点补录）
   | { kind: 'preset'; name: Preset } // 预置场景，用于独立验收传感器
 );
 
@@ -230,6 +231,9 @@ export function createSimulation(initial: Layout): Simulation {
         case 'forceIncoming':
           flow.forceIncomingUntil = t + FORCE_INCOMING_MS;
           log('强制来料');
+          break;
+        case 'setRotors':
+          rotorStore.load(input.rotors);
           break;
         case 'preset':
           rotorStore.clear();

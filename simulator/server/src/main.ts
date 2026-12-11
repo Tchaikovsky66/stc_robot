@@ -11,6 +11,8 @@ const srv = await startServer({
   dataDir: process.env.DATA_DIR ?? join(root, 'data'),
   staticDir: join(root, 'web', 'public'),
   now: () => Date.now(),
+  // REPLAY_FILE 例如 fixtures/replay-sample.jsonl：以回放模式启动（不连桥接板）
+  replayFile: process.env.REPLAY_FILE,
   // BRIDGE_PORT 例如 /dev/cu.usbserial-0001；不设置则为手动模式
   bridge: process.env.BRIDGE_PORT
     ? { open: async () => (await import('./serial-port.ts')).openSerial(process.env.BRIDGE_PORT!, Number(process.env.BRIDGE_BAUD ?? 921600)) }
