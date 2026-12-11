@@ -139,15 +139,15 @@ void Uart1_Isr(void) __interrupt(4) // 串口1中
             RXADRH = RXADRL;
             RXADRL = RXDLEN;
             RXDLEN = i;
-            // 检查帧同步数据 5A A5 24 83 00 10 10 +32B DATA
-            if ((RX5A == 0x5A) && (RXA5 == 0xA5) && (RXLEN) && (RXCMD == 0x83) && (RXADRH == 0x01) && (RXADRL == 0x00) && (RXDLEN))
+            // DWIN read responses carry a word count after the VP address.
+            if ((RX5A == 0x5A) && (RXA5 == 0xA5) && (RXLEN) && (RXCMD == 0x83) && (RXADRH == 0x01) && (RXADRL == 0x00) && (RXDLEN) && ((unsigned int)RXDLEN * 2 <= sizeof(型号数组)))
             {
                 mode = 2;
                 RCVDATA = 0xff;
-                RX_P = RXADRL * 2;
+                RX_P = 0;
                 RXDLEN = RXDLEN * 2;
             }
-            else if ((RX5A == 0x5A) && (RXA5 == 0xA5) && (RXLEN) && (RXCMD == 0x83) && (RXADRH == 0x00) && (RXADRL) && (RXDLEN))
+            else if ((RX5A == 0x5A) && (RXA5 == 0xA5) && (RXLEN) && (RXCMD == 0x83) && (RXADRH == 0x00) && (RXDLEN) && (((unsigned int)RXADRL * 2 + (unsigned int)RXDLEN * 2) <= sizeof(CFGBUF)))
             {
                 mode = 1;
                 RCVDATA = 0xff;
