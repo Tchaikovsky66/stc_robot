@@ -10,12 +10,15 @@ input[type=number] { width:100%; min-width:0; }
 #step { font-size:1.4rem; font-weight:700; }
 #conn.bad, #bridge.bad { color:var(--warn); }
 #bridge { font-size:.9rem; }
-.io-row { display:flex; align-items:center; gap:10px; min-height:44px; padding:4px 0; border-bottom:1px solid var(--line); }
-.led { flex:0 0 22px; width:22px; height:22px; border-radius:50%; border:2px solid var(--line); background:transparent; }
-.led.l1 { background:#2e7d32; border-color:#2e7d32; }
-.led.l0 { background:#c62828; border-color:#c62828; }
-.io-pin { font-family:ui-monospace,monospace; min-width:3.2em; }
-.io-lvl { margin-left:auto; font-family:ui-monospace,monospace; }
+.io-row { display:flex; align-items:center; gap:12px; min-height:64px; padding:6px 0; border-bottom:1px solid var(--line); }
+/* 大号指示灯：亮 = 信号有效（按各信号自己的极性），暗 = 无效，灰空心 = 未知 */
+.led { flex:0 0 40px; width:40px; height:40px; border-radius:50%; border:3px solid var(--line); background:transparent; }
+.led.active { background:#2e7d32; border-color:#1b5e20; box-shadow:0 0 0 4px rgba(46,125,50,.28); }
+.led.inactive { background:#5b636e; border-color:#3f464f; }
+.io-pin { flex:0 0 3.6em; font-family:ui-monospace,monospace; font-size:1.05rem; font-weight:700; }
+.io-text { flex:1 1 0; min-width:0; display:flex; flex-direction:column; overflow-wrap:anywhere; }
+.io-state { flex:0 0 2.6em; font-weight:700; }
+.io-lvl { flex:0 0 1.2em; text-align:right; font-family:ui-monospace,monospace; font-size:1.2rem; }
 main { display:block; }
 #viewPane { position:relative; background:var(--card); border-bottom:1px solid var(--line); }
 #view { display:block; width:100%; height:42vh; touch-action:none; }

@@ -158,3 +158,26 @@ test('IO 面板可强制加工设备握手信号：原位置强制 OFF 后电平
   await page.locator('[data-sensor=machineHome][data-mode=auto]').click();
   await expect(lvl).toHaveText('0');
 });
+
+test('IO 面板：大号指示灯按各信号极性显示有效/无效；12 路回送信号都可强制（含限位与防撞）', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByTestId('conn')).toHaveText('已连接');
+  await page.getByRole('tab', { name: 'IO' }).click();
+  const row = (name: string) => page.locator(`[data-io-name=${name}]`);
+  // 指示灯不小于 36px
+  const led = await row('rightDetect').locator('.led').boundingBox();
+  expect(led!.width).toBeGreaterThanOrEqual(36);
+  // 空闲空设备：P2.0 电平 0 但高有效 -> 无效；P2.2 电平 0 低有效 -> 有效
+  await expect(row('machineHasRotor')).toHaveAttribute('data-level', '0');
+  await expect(row('machineHasRotor')).toHaveAttribute('data-active', 'false');
+  await expect(row('machineHome')).toHaveAttribute('data-active', 'true');
+  await expect(row('machineHome').locator('.io-state')).toHaveText('有效');
+  for (const s of ['xRightLimit', 'xLeftLimit', 'y1Limit', 'y2Limit', 'estop', 'antiCollision']) {
+    await expect(page.locator(`[data-sensor=${s}][data-mode=on]`)).toBeVisible();
+  }
+  await page.locator('[data-sensor=antiCollision][data-mode=on]').click();
+  await expect(row('antiCollision')).toHaveAttribute('data-level', '0');
+  await expect(row('antiCollision')).toHaveAttribute('data-active', 'true');
+  await page.locator('[data-sensor=antiCollision][data-mode=auto]').click();
+  await expect(row('antiCollision')).toHaveAttribute('data-level', '1');
+});
