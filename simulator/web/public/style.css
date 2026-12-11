@@ -39,3 +39,4 @@ main { display:block; }
   #view { height:100%; }
   #panel { overflow-y:auto; }
 }
+#screenvars { font-size:.85rem; color:var(--muted, #888); flex:1; }

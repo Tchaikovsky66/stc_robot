@@ -1,6 +1,7 @@
 // 模拟核心（Seam 1）：纯逻辑，不依赖串口、网络、系统时钟。时间只来自输入里的 t（毫秒）。
 import { type AxisName, type Layout, validateLayout } from './layout.ts';
 import { createDecoder, type BridgeMessage } from './protocol.ts';
+import { createScreenListener, type ScreenState } from './screen.ts';
 import { INPUTS, OUTPUTS, SAFE_OUTPUTS, outputBit, type InputName } from './io.ts';
 
 export type ClawName = 'right' | 'left';
@@ -39,6 +40,7 @@ export interface WorldState {
   claws: Record<ClawName, boolean>;
   forced: Record<SensorName, ForceMode>;
   bridge: BridgeState;
+  screen: ScreenState;
   io: IoEntry[];
 }
 
@@ -65,6 +67,7 @@ export function createSimulation(initial: Layout): Simulation {
   };
 
   const decoder = createDecoder();
+  const screen = createScreenListener();
   const bridge: BridgeState = { link: false, lastSnapshotT: null, snapshots: 0, crcErrors: 0, droppedBytes: 0, screenBytes: 0, edges: [] };
   let inputs: number | null = null;
   let usLast: number | null = null;
@@ -99,6 +102,7 @@ export function createSimulation(initial: Layout): Simulation {
       }
       case 'screen':
         bridge.screenBytes += m.data.length;
+        screen.push(m.data, t);
         break;
       case 'setOutputs':
         break; // 下行消息，上行流里不应出现
@@ -172,7 +176,7 @@ export function createSimulation(initial: Layout): Simulation {
       ];
       return {
         t, axes: { x: axis('x'), y1: axis('y1'), y2: axis('y2') }, claws: { ...claws }, forced: { ...forced },
-        bridge: { ...bridge, edges: bridge.edges.map((e) => ({ ...e })) }, io,
+        bridge: { ...bridge, edges: bridge.edges.map((e) => ({ ...e })) }, screen: screen.state(), io,
       };
     },
     layout: () => structuredClone(layout),

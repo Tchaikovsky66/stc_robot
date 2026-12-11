@@ -281,6 +281,13 @@ function updateEdgeList(host: Element) {
   (host as HTMLElement).style.fontSize = '.8rem';
 }
 
+function updateScreen() {
+  if (!world) return;
+  const sc = world.screen;
+  $('step').textContent = sc.page === null ? '手动模式' : `第${sc.page}页 ${sc.stepName ?? '（工程中无此页）'}`;
+  const want = [0x0b, 0x24, 0x25].map((vp) => sc.vars.find((v) => v.vp === vp)).filter((v) => v);
+  $('screenvars').textContent = want.map((v) => `${v!.name} ${v!.value}`).join(' · ');
+}
 function updateBridge() {
   const b = $('bridge');
   if (!world) return;
@@ -362,6 +369,7 @@ function connect() {
     updateCards();
     updateScene();
     updateBridge();
+    updateScreen();
     renderTab(layoutChanged && tab === '现场布局');
   };
 }

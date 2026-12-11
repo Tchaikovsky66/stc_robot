@@ -20,3 +20,10 @@ test('桥接板数据：有符号步数、连接与新鲜度、IO 电平与引�
   await expect(page.getByTestId('bridge')).toHaveAttribute('data-state', 'stale', { timeout: 8000 });
   await expect(page.getByTestId('bridge')).toContainText('数据已过期');
 });
+
+test('旁听迪文屏：步骤栏显示页号与步骤名，并显示脉冲数与X位置', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByTestId('step')).toHaveText('第21页 右边向X快进E80');
+  await expect(page.getByTestId('screen-vars')).toContainText('当前脉冲数 150');
+  await expect(page.getByTestId('screen-vars')).toContainText('当前X位置 -10');
+});
