@@ -1,9 +1,13 @@
 // 模拟核心（Seam 1）：纯逻辑，不依赖串口、网络、系统时钟。时间只来自输入里的 t（毫秒）。
 import { type AxisName, type Layout, validateLayout } from './layout.ts';
 import { createDecoder, type BridgeMessage } from './protocol.ts';
+import { createRotorStore, laserReading, rotorGeometry, clawWorldX, type ClawName, type RotorState, type StationName } from './rotors.ts';
 import { INPUTS, OUTPUTS, SAFE_OUTPUTS, outputBit, type InputName } from './io.ts';
 
-export type ClawName = 'right' | 'left';
+export type { ClawName, RotorState, StationName } from './rotors.ts';
+export type Preset = 'empty' | 'pickupLoaded' | 'finishOccupied' | 'pickupAndFinish';
+/** 强制来料：持续多久把加工设备三路握手信号拉低（固件需连续 20ms） */
+export const FORCE_INCOMING_MS = 100;
 export type SensorName = 'rightDetect' | 'leftDetect' | 'finishSensor';
 export type ForceMode = 'auto' | 'on' | 'off';
 
@@ -15,6 +19,13 @@ export type SimInput = { t: number } & (
   | { kind: 'setLayout'; layout: Layout }
   | { kind: 'upstream'; bytes: Uint8Array } // 桥接板上行字节流（可任意切分）
   | { kind: 'link'; up: boolean } // 串口链路状态（由传输层报告）
+  | { kind: 'tick' } // 仅推进时间（定时放料、延时取走）
+  | { kind: 'feed' } // 上游往取料位放一个转子
+  | { kind: 'setFeeder'; intervalMs: number | null } // 定时放料；null 关闭
+  | { kind: 'takeFinished' } // 下游立即取走成品位转子
+  | { kind: 'setTakeAway'; delayMs: number | null } // 成品位有转子后延时取走；null 关闭
+  | { kind: 'forceIncoming' } // 等待来料时强制继续
+  | { kind: 'preset'; name: Preset } // 预置场景，用于独立验收传感器
 );
 
 export interface AxisState { steps: number; mm: number }
@@ -32,8 +43,21 @@ export interface BridgeState {
 }
 
 const EDGE_LOG = 50;
+const EVENT_LOG = 50;
+
+export interface SimEvent { t: number; text: string }
+export interface FlowState {
+  upstreamAt: number | null; // 最近一次上游放料的核心时间 ms
+  downstreamAt: number | null; // 最近一次下游取走
+  feederIntervalMs: number | null;
+  takeAwayDelayMs: number | null;
+  forceIncomingUntil: number | null;
+}
 
 export interface WorldState {
+  rotors: RotorState[];
+  events: SimEvent[];
+  flow: FlowState;
   t: number;
   axes: Record<AxisName, AxisState>;
   claws: Record<ClawName, boolean>;
@@ -48,6 +72,9 @@ export interface Simulation {
   outputs(): number;
   world(): WorldState;
   layout(): Layout;
+  /** 转子世界模型入口，供爪搬运逻辑使用 */
+  attachRotorToClaw(id: number, claw: ClawName): void;
+  placeRotorAtStation(id: number, station: StationName): boolean;
 }
 
 export function createSimulation(initial: Layout): Simulation {
@@ -62,6 +89,42 @@ export function createSimulation(initial: Layout): Simulation {
   const clampSteps = (axis: AxisName, s: number) => {
     const c = layout.axes[axis];
     return Math.min(Math.max(s, stepsOf(axis, c.minMm)), stepsOf(axis, c.maxMm));
+  };
+
+  const rotorStore = createRotorStore();
+  const events: SimEvent[] = [];
+  const log = (text: string) => { events.push({ t, text }); if (events.length > EVENT_LOG) events.shift(); };
+  const flow: FlowState = { upstreamAt: null, downstreamAt: null, feederIntervalMs: null, takeAwayDelayMs: null, forceIncomingUntil: null };
+  let nextFeedAt: number | null = null;
+  const mmAll = () => ({ x: mmOf('x'), y1: mmOf('y1'), y2: mmOf('y2') });
+  const rotorStates = (): RotorState[] => {
+    const mm = mmAll();
+    return rotorStore.list().map((r) => ({ ...r, ...rotorGeometry(layout, r, mm) }));
+  };
+  const feed = () => {
+    if (rotorStore.add('pickup', t) === null) { log('取料位已有转子，上游放料被忽略'); return; }
+    flow.upstreamAt = t;
+    log('上游放料：取料位出现一个转子');
+  };
+  const takeFinished = () => {
+    const id = rotorStore.occupant('finish');
+    if (id === null) return;
+    rotorStore.remove(id);
+    flow.downstreamAt = t;
+    log('下游取走成品位转子');
+  };
+  /** 推进时间驱动的上下游动作 */
+  const advance = () => {
+    if (nextFeedAt !== null && flow.feederIntervalMs !== null && t >= nextFeedAt) {
+      feed();
+      nextFeedAt = t + flow.feederIntervalMs;
+    }
+    if (flow.takeAwayDelayMs !== null) {
+      const id = rotorStore.occupant('finish');
+      const r = rotorStore.list().find((x) => x.id === id);
+      if (r && t >= r.since + flow.takeAwayDelayMs) takeFinished();
+    }
+    if (flow.forceIncomingUntil !== null && t >= flow.forceIncomingUntil) flow.forceIncomingUntil = null;
   };
 
   const decoder = createDecoder();
@@ -119,8 +182,19 @@ export function createSimulation(initial: Layout): Simulation {
       if (mmOf('y1') <= EPS) clear('y1Limit');
       if (mmOf('y2') <= EPS) clear('y2Limit');
     }
+    const rotors = rotorStates();
+    const mm = mmAll();
+    const auto: Record<SensorName, boolean> = {
+      rightDetect: laserReading(layout, rotors, clawWorldX(layout, 'right', mm.x) - layout.laser.offsetRight, mm.y1) !== null,
+      leftDetect: laserReading(layout, rotors, clawWorldX(layout, 'left', mm.x) + layout.laser.offsetRight, mm.y2) !== null,
+      finishSensor: rotors.some((r) => r.place.kind === 'station' && r.place.station === 'finish'),
+    };
     for (const s of ['rightDetect', 'leftDetect', 'finishSensor'] as const) {
-      if (forceBit(s) === 0) clear(s); // 目前无转子几何，自动模式恒为未触发
+      const f = forceBit(s);
+      if (f === 0 || (f === undefined && auto[s])) clear(s);
+    }
+    if (flow.forceIncomingUntil !== null) {
+      clear('machineHasRotor'); clear('machineFault'); clear('machineHome');
     }
     return out;
   };
@@ -129,7 +203,33 @@ export function createSimulation(initial: Layout): Simulation {
     apply(input) {
       if (input.t < t) throw new Error(`时间不能倒退：${input.t} < ${t}`);
       t = input.t;
+      advance();
       switch (input.kind) {
+        case 'tick':
+          break;
+        case 'feed':
+          feed();
+          break;
+        case 'setFeeder':
+          flow.feederIntervalMs = input.intervalMs;
+          nextFeedAt = input.intervalMs === null ? null : t + input.intervalMs;
+          break;
+        case 'takeFinished':
+          takeFinished();
+          break;
+        case 'setTakeAway':
+          flow.takeAwayDelayMs = input.delayMs;
+          break;
+        case 'forceIncoming':
+          flow.forceIncomingUntil = t + FORCE_INCOMING_MS;
+          log('强制来料');
+          break;
+        case 'preset':
+          rotorStore.clear();
+          if (input.name === 'pickupLoaded' || input.name === 'pickupAndFinish') rotorStore.add('pickup', t);
+          if (input.name === 'finishOccupied' || input.name === 'pickupAndFinish') rotorStore.add('finish', t);
+          log(`预置场景：${input.name}`);
+          break;
         case 'manualMove':
           steps[input.axis] = clampSteps(input.axis, stepsOf(input.axis, input.mm));
           break;
@@ -171,10 +271,13 @@ export function createSimulation(initial: Layout): Simulation {
         ...OUTPUTS.map((e, i): IoEntry => ({ ...e, dir: 'out', level: ((out >> i) & 1) as 0 | 1 })),
       ];
       return {
+        rotors: rotorStates(), events: events.map((e) => ({ ...e })), flow: { ...flow },
         t, axes: { x: axis('x'), y1: axis('y1'), y2: axis('y2') }, claws: { ...claws }, forced: { ...forced },
         bridge: { ...bridge, edges: bridge.edges.map((e) => ({ ...e })) }, io,
       };
     },
     layout: () => structuredClone(layout),
+    attachRotorToClaw: (id, claw) => rotorStore.attachToClaw(id, claw, t),
+    placeRotorAtStation: (id, station) => rotorStore.placeAtStation(id, station, t),
   };
 }

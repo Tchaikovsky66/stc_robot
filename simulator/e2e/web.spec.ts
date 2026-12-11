@@ -87,3 +87,20 @@ test('正视图支持拖动平移', async ({ page }) => {
   await page.mouse.up();
   expect(await vb()).not.toBe(before);
 });
+
+test('供料：预置场景、手动放料与强制来料按钮', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('tab', { name: '供料' }).click();
+  await page.locator('[data-preset=empty]').click();
+  await expect(page.getByTestId('rotor')).toHaveCount(0);
+  await page.getByTestId('feed').click();
+  await expect(page.getByTestId('rotor')).toHaveCount(1);
+  await expect(page.getByTestId('rotor')).toHaveAttribute('data-place', 'pickup');
+  await page.locator('[data-preset=finishOccupied]').click();
+  await expect(page.getByTestId('rotor')).toHaveAttribute('data-place', 'finish');
+  await page.getByTestId('take').click();
+  await expect(page.getByTestId('rotor')).toHaveCount(0);
+  await expect(page.getByTestId('force-incoming')).toBeVisible();
+  const box = await page.getByTestId('force-incoming').boundingBox();
+  expect(box!.height).toBeGreaterThanOrEqual(48);
+});

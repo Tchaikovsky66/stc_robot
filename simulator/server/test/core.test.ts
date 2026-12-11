@@ -39,7 +39,7 @@ test('默认现场布局取规格尺寸，且不受后续修改影响', () => {
   assert.equal(l.waitX, 180);
   assert.deepEqual(l.drops, { end: 50, process: 400 });
   assert.deepEqual(l.rotor, { diameter: 40, length: 150 });
-  assert.deepEqual(l.laser, { offsetRight: 30, rangeMin: 20, rangeMax: 100 });
+  assert.deepEqual(l.laser, { offsetRight: 30, rangeMin: 20, rangeMax: 100, mountAbove: 30 });
   const sim = createSimulation(l);
   l.rotor.length = 1;
   assert.equal(sim.layout().rotor.length, 150);

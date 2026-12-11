@@ -17,7 +17,8 @@ export interface Layout {
   limits: { xRight: number; xLeft: number }; // 限位触发位置（X 坐标 mm）
   drops: { end: number; process: number }; // 下降深度 mm
   rotor: { diameter: number; length: number };
-  laser: { offsetRight: number; rangeMin: number; rangeMax: number };
+  /** offsetRight：激光在右爪右侧的偏移（左检测镜像到左爪左侧）；mountAbove：激光比爪尖高出多少 mm */
+  laser: { offsetRight: number; rangeMin: number; rangeMax: number; mountAbove: number };
   axes: Record<AxisName, AxisConfig>;
   /** 桥接板上电（步数清零）时各轴的实际位置 mm；步数 0 对应此位置 */
   startMm: Record<AxisName, number>;
@@ -32,7 +33,7 @@ export function defaultLayout(): Layout {
     limits: { xRight: -30, xLeft: 1100 },
     drops: { end: 50, process: 400 },
     rotor: { diameter: 40, length: 150 },
-    laser: { offsetRight: 30, rangeMin: 20, rangeMax: 100 },
+    laser: { offsetRight: 30, rangeMin: 20, rangeMax: 100, mountAbove: 30 },
     axes: {
       x: { stepsPerMm: 20, minMm: -30, maxMm: 1100 },
       y1: { stepsPerMm: 20, minMm: 0, maxMm: 400 },
@@ -63,6 +64,7 @@ export function validateLayout(l: unknown): string[] {
   num(o.laser?.offsetRight, 'laser.offsetRight');
   num(o.laser?.rangeMin, 'laser.rangeMin');
   num(o.laser?.rangeMax, 'laser.rangeMax');
+  num(o.laser?.mountAbove, 'laser.mountAbove');
   for (const a of ['x', 'y1', 'y2'] as const) {
     num(o.axes?.[a]?.stepsPerMm, `axes.${a}.stepsPerMm`, true);
     num(o.axes?.[a]?.minMm, `axes.${a}.minMm`);

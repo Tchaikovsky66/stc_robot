@@ -72,6 +72,7 @@ const view = document.getElementById('view') as unknown as SVGSVGElement;
 let vb: [number, number, number, number] = [0, 0, 1, 1];
 let baseVb = vb;
 let drawnLayout = '';
+let rotorLayer: SVGGElement, upstreamIcon: SVGGElement, downstreamIcon: SVGGElement;
 let gantry: SVGGElement, y1rod: SVGRectElement, y2rod: SVGRectElement, claw1: SVGRectElement, claw2: SVGRectElement;
 
 const setVb = () => view.setAttribute('viewBox', vb.map((n) => +n.toFixed(2)).join(' '));
@@ -97,16 +98,24 @@ function drawScene() {
       sv('line', { x1: x, x2: x, y1: BEAM_Y, y2: floorY, stroke: fg, 'stroke-dasharray': '6 8', 'stroke-width': 2 }),
       sv('text', { x, y: floorY + 30, 'text-anchor': 'middle', 'font-size': 26, fill: 'currentColor' }, `${name} ${mm}`),
     );
-    // 转子（默认摆放在取料位；后续工单由核心给出转子位置）
-    const rx = x - L.rotor.length / 2;
-    const ry = (name === '加工位' ? projectY(L.drops.process) + 100 : floorY - L.rotor.diameter - 4);
-    view.append(sv('rect', { x: rx, y: ry, width: L.rotor.length, height: L.rotor.diameter, rx: 6, fill: '#d98a2b', opacity: name === '取料位' ? 1 : 0.0, 'data-testid': `rotor-${name}` }));
   }
   // 加工设备示意（按比例的占位外形）
   view.append(sv('rect', { x: projectX(L, L.stations.process) - 120, y: floorY - 260, width: 240, height: 260, fill: 'none', stroke: fg, 'stroke-width': 3, 'stroke-dasharray': '2 6' }));
   const wx = projectX(L, L.waitX);
   view.append(sv('text', { x: wx, y: BEAM_Y - 34, 'text-anchor': 'middle', 'font-size': 24, fill: 'currentColor' }, `等待位 X=${L.waitX}`));
 
+  rotorLayer = sv('g', { 'data-testid': 'rotors' }) as SVGGElement;
+  view.append(rotorLayer);
+  // 上下游机械手：简化动画，在取料位上方、成品位上方
+  const robot = (wx: number, testid: string, label: string) => {
+    const g = sv('g', { 'data-testid': testid, transform: `translate(${projectX(L, wx)} ${BEAM_Y - 8})`, opacity: 0.35 }) as SVGGElement;
+    g.append(sv('rect', { x: -26, y: -30, width: 52, height: 30, rx: 6, fill: '#6b7686' }), sv('line', { x1: 0, x2: 0, y1: 0, y2: 40, stroke: '#6b7686', 'stroke-width': 8 }),
+      sv('text', { x: 0, y: -38, 'text-anchor': 'middle', 'font-size': 22, fill: 'currentColor' }, label));
+    view.append(g);
+    return g;
+  };
+  upstreamIcon = robot(L.stations.pickup, 'upstream', '上游');
+  downstreamIcon = robot(L.stations.finish, 'downstream', '下游');
   gantry = sv('g', { 'data-testid': 'gantry' }) as SVGGElement;
   y1rod = sv('rect', { width: 14, fill: '#2f6fbd', 'data-testid': 'y1' }) as SVGRectElement;
   y2rod = sv('rect', { width: 14, fill: '#2f6fbd', 'data-testid': 'y2' }) as SVGRectElement;
@@ -122,8 +131,21 @@ function drawScene() {
   setVb();
 }
 
+const FLOW_MS = 1200;
 function updateScene() {
   if (!world || !layout) return;
+  const L = layout;
+  rotorLayer.replaceChildren(...world.rotors.map((r) => {
+    const cx = projectX(L, r.x);
+    const rect = sv('rect', {
+      x: cx - L.rotor.length / 2, y: projectY(r.topY), width: L.rotor.length, height: L.rotor.diameter, rx: 6, fill: '#d98a2b',
+      'data-testid': 'rotor', 'data-place': r.place.kind === 'station' ? r.place.station : r.place.claw, 'data-id': r.id,
+    });
+    return rect;
+  }));
+  const act = (g: SVGGElement, at: number | null) => g.setAttribute('opacity', at !== null && serverT - at < FLOW_MS && serverT >= at ? '1' : '0.35');
+  act(upstreamIcon, world.flow.upstreamAt);
+  act(downstreamIcon, world.flow.downstreamAt);
   // 机械手本体：Y1 在 X，Y2 在 X+间距（世界坐标），以 Y1 位置为锚点平移整个龙门架
   const x1 = projectX(layout, world.axes.x.mm);
   gantry.setAttribute('transform', `translate(${x1} 0)`);
@@ -182,7 +204,7 @@ function setupViewGestures() {
 }
 
 // ---------- 标签页 ----------
-const TABS = ['IO', '曲线', '日志', '现场布局', '离线'];
+const TABS = ['IO', '供料', '曲线', '日志', '现场布局', '离线'];
 let tab = 'IO';
 
 function buildTabs() {
@@ -242,11 +264,62 @@ function renderTab(rebuild: boolean) {
         b.classList.toggle('on', on);
       }
     }
+  } else if (tab === '供料') {
+    if (rebuild || !body.querySelector('[data-flow]')) renderFlow(body);
+    if (world) {
+      const f = world.flow;
+      body.querySelector('[data-testid=flow-status]')!.textContent =
+        `定时放料：${f.feederIntervalMs === null ? '关' : f.feederIntervalMs + ' ms'}；成品取走：${f.takeAwayDelayMs === null ? '手动' : f.takeAwayDelayMs + ' ms 后'}；转子 ${world.rotors.length} 个`;
+    }
   } else if (tab === '现场布局') {
     if (rebuild || !body.querySelector('[data-layout]')) renderLayoutForm(body);
   } else if (rebuild) {
     body.replaceChildren(el('p', { class: 'hint' }, `${tab}：后续工单实现。`));
   }
+}
+
+function renderFlow(body: HTMLElement) {
+  body.replaceChildren();
+  const box = el('div', { 'data-flow': '1' });
+  const force = el('button', { 'data-testid': 'force-incoming', class: 'big' }, '强制来料');
+  force.addEventListener('click', () => send({ kind: 'forceIncoming' }));
+  box.append(force, el('p', { class: 'hint' }, '固件在等待位等右检测，按几何照不到取料位转子时用它继续（拉低加工设备三路握手信号 100ms）。'));
+  const g = el('div', { class: 'grid2' });
+  const btn = (label: string, op: Record<string, unknown>, id: string) => {
+    const b = el('button', { 'data-testid': id }, label);
+    b.addEventListener('click', () => send(op));
+    g.append(b);
+  };
+  btn('放一个转子', { kind: 'feed' }, 'feed');
+  btn('取走成品', { kind: 'takeFinished' }, 'take');
+  const num = (label: string, id: string, value: number) => {
+    const f = el('label', { class: 'field' });
+    const i = el('input', { type: 'number', min: '0', 'aria-label': label, 'data-testid': id }) as HTMLInputElement;
+    i.value = String(value);
+    f.append(el('span', {}, label), i);
+    g.append(f);
+    return i;
+  };
+  const interval = num('放料间隔 ms', 'feed-interval', 10000);
+  const delay = num('取走延时 ms', 'take-delay', 5000);
+  const toggle = (label: string, id: string, op: () => Record<string, unknown>) => {
+    const b = el('button', { 'data-testid': id }, label);
+    b.addEventListener('click', () => send(op()));
+    g.append(b);
+  };
+  toggle('开始定时放料', 'feeder-on', () => ({ kind: 'setFeeder', intervalMs: Number(interval.value) }));
+  toggle('自动取走', 'takeaway-on', () => ({ kind: 'setTakeAway', delayMs: Number(delay.value) }));
+  toggle('停止定时放料', 'feeder-off', () => ({ kind: 'setFeeder', intervalMs: null }));
+  toggle('改为手动取走', 'takeaway-off', () => ({ kind: 'setTakeAway', delayMs: null }));
+  box.append(g, el('div', { 'data-testid': 'flow-status', class: 'hint' }), el('h4', {}, '预置场景（独立验收传感器）'));
+  const pg = el('div', { class: 'grid2' });
+  for (const [name, label] of [['empty', '全空'], ['pickupLoaded', '取料位有转子'], ['finishOccupied', '成品位有转子'], ['pickupAndFinish', '两处都有']]) {
+    const b = el('button', { 'data-preset': name }, label);
+    b.addEventListener('click', () => send({ kind: 'preset', name }));
+    pg.append(b);
+  }
+  box.append(pg);
+  body.append(box);
 }
 
 function updateIoList(host: Element) {
@@ -306,7 +379,7 @@ const FIELDS: [string, string][] = [
   ['waitX', '等待位 X mm'], ['limits.xRight', 'X 右限位 mm'], ['limits.xLeft', 'X 左限位 mm'],
   ['drops.end', '两端下降 mm'], ['drops.process', '加工位下降 mm'],
   ['rotor.diameter', '转子直径 mm'], ['rotor.length', '转子长度 mm'],
-  ['laser.offsetRight', '激光偏移 mm'], ['laser.rangeMin', '量程下限 mm'], ['laser.rangeMax', '量程上限 mm'],
+  ['laser.offsetRight', '激光偏移 mm'], ['laser.rangeMin', '量程下限 mm'], ['laser.rangeMax', '量程上限 mm'], ['laser.mountAbove', '激光高出爪尖 mm'],
   ['axes.x.stepsPerMm', 'X 步数/mm'], ['axes.x.minMm', 'X 最小行程 mm'], ['axes.x.maxMm', 'X 最大行程 mm'],
   ['axes.y1.stepsPerMm', 'Y1 步数/mm'], ['axes.y1.minMm', 'Y1 最小行程 mm'], ['axes.y1.maxMm', 'Y1 最大行程 mm'],
   ['startMm.x', 'X 上电位置 mm'], ['startMm.y1', 'Y1 上电位置 mm'], ['startMm.y2', 'Y2 上电位置 mm'],

@@ -39,3 +39,4 @@ main { display:block; }
   #view { height:100%; }
   #panel { overflow-y:auto; }
 }
+button.big { width:100%; min-height:72px; font-size:1.4rem; font-weight:700; background:var(--warn); color:#fff; border-color:var(--warn); }

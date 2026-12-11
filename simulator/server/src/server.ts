@@ -90,6 +90,18 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     timers.push(setInterval(() => { sendOutputs(); dirty = true; flush(); }, opts.bridge.heartbeatMs ?? 200));
   }
 
+  // 定时放料/延时取走由时间驱动：周期性推进核心时间，仅在世界的供料部分变化时推送
+  let lastFlow = '';
+  timers.push(setInterval(() => {
+    sim.apply({ t: stamp(), kind: 'tick' });
+    const w = sim.world();
+    const sig = JSON.stringify([w.rotors, w.flow]);
+    if (sig === lastFlow) return;
+    lastFlow = sig;
+    if (link) link.write(encode({ type: 'setOutputs', outputs: sim.outputs() }));
+    broadcast();
+  }, 100));
+
   wss.on('connection', (ws) => {
     clients.add(ws);
     ws.on('close', () => clients.delete(ws));
