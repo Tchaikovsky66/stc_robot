@@ -32,6 +32,7 @@ function runCycles(layout: Layout, n: number, setup?: (sim: Simulation) => void,
   };
   let forced = 0;
   const forcedAt: number[] = [];
+  const atForce: { rightDetect: number; handshake: number[] }[] = [];
   const fw = createFirmware(sim, {
     onInput: track,
     onStage,
@@ -39,6 +40,8 @@ function runCycles(layout: Layout, n: number, setup?: (sim: Simulation) => void,
       if (operator && elapsed >= 1000 && forcedAt[forcedAt.length - 1] !== f.cycle) {
         forcedAt.push(f.cycle);
         f.apply({ kind: 'forceIncoming' });
+        const lv = (n: OutputName) => (sim.outputs() >> outputBit(n)) & 1;
+        atForce.push({ rightDetect: lv('rightDetect'), handshake: [lv('machineHasRotor'), lv('machineFault'), lv('machineHome')] });
         forced++;
       }
     },
@@ -57,7 +60,7 @@ function runCycles(layout: Layout, n: number, setup?: (sim: Simulation) => void,
     if (!(e instanceof Stall)) throw e;
     stalled = e;
   }
-  return { sim, fw, trail, branches, forced, forcedAt, stalled };
+  return { sim, fw, trail, branches, forced, forcedAt, atForce, stalled };
 }
 const names = (fw: SyntheticFirmware) => fw.pinWrites.map((w) => `${w.pin}=${w.level}`);
 
@@ -137,12 +140,15 @@ test('等待来料卡住：加工设备有转子时后门不放行，右检测�
   assert.deepEqual(r.sim.world().accidents, []);
 });
 
-test('强制来料后继续：三路握手拉低 100ms 触发固件后门，循环完整走完，且每圈只需点一次', () => {
+test('强制来料后继续：右检测被强制有效（不靠 P2.x 后门），到 X 开始移动即释放，循环完整走完，每圈只需点一次', () => {
   const r = runCycles(defaultLayout(), 2, (s) => s.apply({ t: 0, kind: 'preset', name: 'pickupLoaded' }));
   assert.equal(r.stalled, null);
   assert.deepEqual(r.forcedAt, [2]); // 第 1 圈由“空设备 0/0/0”自动放行，只有第 2 圈需要强制
   assert.equal(r.forced, 1);
+  assert.deepEqual(r.atForce, [{ rightDetect: 0, handshake: [1, 0, 1] }]); // 右检测被强制；握手是设备真实状态（加工中），不是 0/0/0
   assert.deepEqual(r.branches, ['B', 'A']);
+  assert.equal(r.sim.world().flow.forceIncomingUntil, null); // 端面检测开始移动 X 后已释放
+  assert.deepEqual(r.sim.world().accidents, []);
 });
 
 test('首圈后门：空闲且空的加工设备输出 P2.0/P2.1/P2.2 = 0/0/0，等待来料不等右检测直接放行', () => {

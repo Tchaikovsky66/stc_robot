@@ -332,7 +332,7 @@ function renderFlow(body: HTMLElement) {
   const box = el('div', { 'data-flow': '1' });
   const force = el('button', { 'data-testid': 'force-incoming', class: 'big' }, '强制来料');
   force.addEventListener('click', () => send({ kind: 'forceIncoming' }));
-  box.append(force, el('p', { class: 'hint' }, '固件在等待位等右检测，按几何照不到取料位转子时用它继续（拉低加工设备三路握手信号 100ms）。'));
+  box.append(force, el('p', { class: 'hint' }, '固件在等待位等右检测，按几何照不到取料位转子时用它继续：右检测强制为有效，直到 X 轴下一次移动（或 10 s 时限）后回到自动。'));
   const g = el('div', { class: 'grid2' });
   const btn = (label: string, op: Record<string, unknown>, id: string) => {
     const b = el('button', { 'data-testid': id }, label);

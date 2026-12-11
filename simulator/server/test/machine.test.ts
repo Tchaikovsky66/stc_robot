@@ -1,7 +1,7 @@
 // 虚拟加工设备（#8）：握手、状态机、异常、急停，以及与强制来料、IO 强制、网页急停的配合。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createSimulation, FORCE_INCOMING_MS, type Simulation } from '../src/core/simulation.ts';
+import { createSimulation, FORCE_INCOMING_MAX_MS, type Simulation } from '../src/core/simulation.ts';
 import { defaultLayout, validateLayout, withDefaults, type Layout } from '../src/core/layout.ts';
 import { encode } from '../src/core/protocol.ts';
 import { inputBit, outputBit, type InputName, type OutputName } from '../src/core/io.ts';
@@ -135,19 +135,52 @@ test('空闲时注入异常：仍在原位；急停脉冲同样清除异常', ()
   assert.equal(level(sim, 'machineFault'), 0);
 });
 
-test('强制来料与虚拟加工设备共存：强制期间三路全拉低（后门），100ms 后回到设备状态', () => {
+test('强制来料：把右检测强制为有效（0），握手三路仍是设备真实状态，不触发固件后门', () => {
   const sim = withMachine((l) => { l.machine.processMs = 5000; });
   sim.apply({ t: 0, kind: 'preset', name: 'pickupLoaded' });
   sim.placeRotorAtStation(sim.world().rotors[0]!.id, 'process');
   pulse(sim, 'machineStart', 100); // 加工中：有转子 1、异常 0、原位 1
-  assert.deepEqual(hand(sim), [1, 0, 1]);
+  assert.equal(level(sim, 'rightDetect'), 1); // 激光照不到
   sim.apply({ t: 1000, kind: 'forceIncoming' });
-  assert.deepEqual(hand(sim), [0, 0, 0]);
-  sim.apply({ t: 1000 + FORCE_INCOMING_MS - 1, kind: 'tick' });
-  assert.deepEqual(hand(sim), [0, 0, 0]);
-  sim.apply({ t: 1000 + FORCE_INCOMING_MS, kind: 'tick' });
+  assert.equal(level(sim, 'rightDetect'), 0);
   assert.deepEqual(hand(sim), [1, 0, 1]);
-  assert.equal(m(sim).state, 'processing'); // 强制来料只改电平，不改设备状态
+  assert.notEqual(sim.world().flow.forceIncomingUntil, null);
+  assert.equal(m(sim).state, 'processing'); // 只改右检测，不改设备状态
+});
+
+const forceCase = () => {
+  const sim = withMachine();
+  sim.apply({ t: 0, kind: 'axisSteps', axis: 'x', steps: 3600 }); // 等待位 180 mm
+  sim.apply({ t: 10, kind: 'forceIncoming' });
+  return sim;
+};
+
+test('强制来料保持到 X 轴下一次开始移动，然后回到自动', () => {
+  const sim = forceCase();
+  sim.apply({ t: 5000, kind: 'tick' }); // 时间流逝但 X 没动：仍保持
+  assert.equal(level(sim, 'rightDetect'), 0);
+  sim.apply({ t: 5010, kind: 'axisSteps', axis: 'y1', steps: 940 }); // 只有 Y1 动：仍保持
+  assert.equal(level(sim, 'rightDetect'), 0);
+  sim.apply({ t: 5020, kind: 'axisSteps', axis: 'x', steps: 3598 }); // X 开始动
+  assert.equal(level(sim, 'rightDetect'), 1);
+  assert.equal(sim.world().flow.forceIncomingUntil, null);
+});
+
+test('强制来料有时限：X 一直不动也会在超时后释放', () => {
+  const sim = forceCase();
+  sim.apply({ t: 10 + FORCE_INCOMING_MAX_MS - 1, kind: 'tick' });
+  assert.equal(level(sim, 'rightDetect'), 0);
+  sim.apply({ t: 10 + FORCE_INCOMING_MAX_MS, kind: 'tick' });
+  assert.equal(level(sim, 'rightDetect'), 1);
+});
+
+test('强制来料盖过右检测的 IO 强制 OFF；释放后回到 IO 强制状态', () => {
+  const sim = withMachine();
+  sim.apply({ t: 0, kind: 'forceSensor', sensor: 'rightDetect', mode: 'off' });
+  sim.apply({ t: 1, kind: 'forceIncoming' });
+  assert.equal(level(sim, 'rightDetect'), 0);
+  sim.apply({ t: 2, kind: 'axisSteps', axis: 'x', steps: 2 });
+  assert.equal(level(sim, 'rightDetect'), 1);
 });
 
 test('三路握手信号可在 IO 面板强制：ON = 有效，OFF = 无效，auto 恢复', () => {

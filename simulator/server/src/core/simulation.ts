@@ -9,8 +9,11 @@ import { INPUTS, OUTPUTS, SAFE_OUTPUTS, inputBit, outputBit, type InputName } fr
 
 export type { ClawName, RotorState, StationName } from './rotors.ts';
 export type Preset = 'empty' | 'pickupLoaded' | 'finishOccupied' | 'pickupAndFinish';
-/** 强制来料：持续多久把加工设备三路握手信号拉低（固件需连续 20ms） */
-export const FORCE_INCOMING_MS = 100;
+/**
+ * 强制来料：把右检测强制为有效（0），让固件在“等待来料”继续往下走。保持到 X 轴下一次开始移动
+ * （固件进入端面检测后右检测归还给几何），或超过这个时限（X 一直不动时兜底），先到者为准。
+ */
+export const FORCE_INCOMING_MAX_MS = 10000;
 export type SensorName = 'rightDetect' | 'leftDetect' | 'finishSensor' | 'machineHasRotor' | 'machineFault' | 'machineHome';
 const SENSOR_NAMES: SensorName[] = ['rightDetect', 'leftDetect', 'finishSensor', 'machineHasRotor', 'machineFault', 'machineHome'];
 export type ForceMode = 'auto' | 'on' | 'off';
@@ -185,6 +188,7 @@ export function createSimulation(initial: Layout): Simulation {
     const mm = mmAll();
     const tip = Math.max(mm.y1, mm.y2);
     if (steps.x !== prevX) {
+      flow.forceIncomingUntil = null; // 强制来料到 X 开始移动为止
       // 端面检测高度带（转子顶面上方一点）内允许 X 移动：固件检测时 Y1 就停在这个高度向右扫
       const end = layout.drops.end;
       const scanBand = (a: 'y1' | 'y2') => mm[a] >= end - (layout.scanClearance ?? 5) - EPS && mm[a] <= end + EPS;
@@ -352,10 +356,8 @@ export function createSimulation(initial: Layout): Simulation {
       const isActive = f === 'on' || (f === 'auto' && auto[s]);
       set(s, isActive ? activeLevel(s) : ((1 - activeLevel(s)) as 0 | 1));
     }
-    // 强制来料（固件「模拟下一步」后门）：暂时把三路握手信号同时拉低，盖过设备状态与 IO 强制
-    if (flow.forceIncomingUntil !== null) {
-      set('machineHasRotor', 0); set('machineFault', 0); set('machineHome', 0);
-    }
+    // 强制来料：右检测强制有效，盖过几何与 IO 强制；握手三路不受影响
+    if (flow.forceIncomingUntil !== null) set('rightDetect', 0);
     if (estopPressed) set('estop', 0);
     return out;
   };
@@ -397,7 +399,7 @@ export function createSimulation(initial: Layout): Simulation {
           machine.restore(input.machine, t);
           break;
         case 'forceIncoming':
-          flow.forceIncomingUntil = t + FORCE_INCOMING_MS;
+          flow.forceIncomingUntil = t + FORCE_INCOMING_MAX_MS;
           log('强制来料');
           break;
         case 'setRotors':
