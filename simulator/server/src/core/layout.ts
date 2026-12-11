@@ -19,6 +19,8 @@ export interface Layout {
   rotor: { diameter: number; length: number };
   laser: { offsetRight: number; rangeMin: number; rangeMax: number };
   axes: Record<AxisName, AxisConfig>;
+  /** 桥接板上电（步数清零）时各轴的实际位置 mm；步数 0 对应此位置 */
+  startMm: Record<AxisName, number>;
 }
 
 export function defaultLayout(): Layout {
@@ -36,6 +38,7 @@ export function defaultLayout(): Layout {
       y1: { stepsPerMm: 20, minMm: 0, maxMm: 400 },
       y2: { stepsPerMm: 20, minMm: 0, maxMm: 400 },
     },
+    startMm: { x: 0, y1: 0, y2: 0 },
   };
 }
 
@@ -64,6 +67,7 @@ export function validateLayout(l: unknown): string[] {
     num(o.axes?.[a]?.stepsPerMm, `axes.${a}.stepsPerMm`, true);
     num(o.axes?.[a]?.minMm, `axes.${a}.minMm`);
     num(o.axes?.[a]?.maxMm, `axes.${a}.maxMm`);
+    num(o.startMm?.[a], `startMm.${a}`);
     if (o.axes?.[a] && o.axes[a].minMm >= o.axes[a].maxMm) errs.push(`axes.${a} 的最小行程必须小于最大行程`);
   }
   return errs;

@@ -16,6 +16,7 @@
     "typescript": "^7.0.2"
   },
   "dependencies": {
+    "serialport": "^13.0.0",
     "ws": "^8.23.2"
   }
 }
