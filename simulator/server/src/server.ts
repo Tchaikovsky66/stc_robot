@@ -5,6 +5,8 @@ import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { createSimulation, type SimInput } from './core/simulation.ts';
+import { createBridgeLink, type RawPort } from './bridge-link.ts';
+import { encode } from './core/protocol.ts';
 import { defaultLayout, validateLayout, type Layout } from './core/layout.ts';
 
 export interface ServerOptions {
@@ -13,6 +15,8 @@ export interface ServerOptions {
   dataDir: string;
   staticDir: string;
   now: () => number;
+  /** 桥接板串口；不提供则为手动模式 */
+  bridge?: { open: () => Promise<RawPort>; retryMs?: number; heartbeatMs?: number };
 }
 
 export interface RunningServer {
@@ -56,8 +60,35 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   });
   const wss = new WebSocketServer({ server: http, path: '/ws' });
   const clients = new Set<WebSocket>();
-  const stateMsg = () => JSON.stringify({ type: 'state', world: sim.world(), layout: sim.layout() });
+  const stateMsg = () => JSON.stringify({ type: 'state', world: sim.world(), layout: sim.layout(), serverT: stamp() });
   const broadcast = () => { const m = stateMsg(); for (const c of clients) c.send(m); };
+
+  // 桥接板：上行字节进核心；回送输出变化立即下发，并按心跳周期重发（固件超时会回到安全默认）
+  let link: ReturnType<typeof createBridgeLink> | undefined;
+  const timers: ReturnType<typeof setInterval>[] = [];
+  if (opts.bridge) {
+    const sendOutputs = () => link?.write(encode({ type: 'setOutputs', outputs: sim.outputs() }));
+    let lastSent = -1;
+    let dirty = false;
+    let lastBroadcast = 0;
+    const flush = () => {
+      const o = sim.outputs();
+      if (o !== lastSent) { lastSent = o; sendOutputs(); }
+      if (dirty && Date.now() - lastBroadcast >= 40) { dirty = false; lastBroadcast = Date.now(); broadcast(); }
+    };
+    link = createBridgeLink({
+      open: opts.bridge.open,
+      retryMs: opts.bridge.retryMs ?? 1000,
+      onStatus: (up) => {
+        sim.apply({ t: stamp(), kind: 'link', up });
+        if (up) { lastSent = -1; sendOutputs(); }
+        dirty = true; broadcast(); lastBroadcast = Date.now(); dirty = false;
+      },
+      onBytes: (bytes) => { sim.apply({ t: stamp(), kind: 'upstream', bytes }); dirty = true; flush(); },
+    });
+    // 心跳：重发回送输出，同时推送状态以刷新数据新鲜度
+    timers.push(setInterval(() => { sendOutputs(); dirty = true; flush(); }, opts.bridge.heartbeatMs ?? 200));
+  }
 
   wss.on('connection', (ws) => {
     clients.add(ws);
@@ -69,6 +100,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         if (msg.type !== 'op') throw new Error('未知消息类型');
         const op = { ...msg.op, t: stamp() } as SimInput;
         sim.apply(op);
+        if (link) link.write(encode({ type: 'setOutputs', outputs: sim.outputs() }));
         if (op.kind === 'setLayout') writeFileSync(layoutFile, JSON.stringify(sim.layout(), null, 2));
         broadcast();
       } catch (e) {
@@ -82,6 +114,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   return {
     port: typeof addr === 'object' && addr ? addr.port : opts.port,
     close: () => new Promise<void>((resolve) => {
+      timers.forEach(clearInterval);
+      link?.close();
       for (const c of clients) c.terminate();
       wss.close(() => http.close(() => resolve()));
     }),

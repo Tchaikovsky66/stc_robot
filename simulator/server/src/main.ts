@@ -11,6 +11,10 @@ const srv = await startServer({
   dataDir: process.env.DATA_DIR ?? join(root, 'data'),
   staticDir: join(root, 'web', 'public'),
   now: () => Date.now(),
+  // BRIDGE_PORT 例如 /dev/cu.usbserial-0001；不设置则为手动模式
+  bridge: process.env.BRIDGE_PORT
+    ? { open: async () => (await import('./serial-port.ts')).openSerial(process.env.BRIDGE_PORT!, Number(process.env.BRIDGE_BAUD ?? 921600)) }
+    : undefined,
 });
 console.log(`模拟器已启动：http://localhost:${srv.port}`);
 for (const addrs of Object.values(networkInterfaces()))
