@@ -42,7 +42,7 @@ test.describe('手机竖屏', () => {
   test('无横向滚动，可点区域不小于 48px', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByTestId('conn')).toHaveText('已连接');
-    for (const tab of ['IO', '曲线', '日志', '现场布局', '离线']) {
+    for (const tab of ['IO', '事故', '曲线', '日志', '现场布局', '离线']) {
       await page.getByRole('tab', { name: tab }).click();
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       expect(overflow, `${tab} 标签页横向溢出`).toBeLessThanOrEqual(0);
@@ -103,4 +103,19 @@ test('供料：预置场景、手动放料与强制来料按钮', async ({ page 
   await expect(page.getByTestId('force-incoming')).toBeVisible();
   const box = await page.getByTestId('force-incoming').boundingBox();
   expect(box!.height).toBeGreaterThanOrEqual(48);
+});
+
+test('事故：Y1 未回顶部就移动 X，正视图标红定位，事故页列出并带时间戳', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByTestId('conn')).toHaveText('已连接');
+  const before = await page.getByTestId('accident-mark').count();
+  await card(page, 'y1').getByRole('button', { name: '+10mm' }).click();
+  await card(page, 'x').getByRole('button', { name: '+10mm' }).click();
+  await expect(page.getByTestId('accident-mark')).toHaveCount(before + 1);
+  await expect(page.getByTestId('accident-mark').last()).toHaveAttribute('data-kind', 'collision');
+  await page.getByRole('tab', { name: '事故' }).click();
+  await expect(page.getByTestId('accident-row').first()).toContainText('撞机');
+  await expect(page.getByTestId('anti-status')).toContainText('正常');
+  await card(page, 'y1').getByRole('button', { name: '-10mm' }).click(); // 复位，避免影响其他用例
+  await card(page, 'x').getByRole('button', { name: '-10mm' }).click();
 });

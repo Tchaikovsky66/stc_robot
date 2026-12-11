@@ -72,6 +72,7 @@ const view = document.getElementById('view') as unknown as SVGSVGElement;
 let vb: [number, number, number, number] = [0, 0, 1, 1];
 let baseVb = vb;
 let drawnLayout = '';
+let accidentLayer: SVGGElement, antiText: SVGTextElement;
 let rotorLayer: SVGGElement, upstreamIcon: SVGGElement, downstreamIcon: SVGGElement;
 let gantry: SVGGElement, y1rod: SVGRectElement, y2rod: SVGRectElement, claw1: SVGRectElement, claw2: SVGRectElement;
 
@@ -126,6 +127,9 @@ function drawScene() {
     y1rod, y2rod, claw1, claw2,
   );
   view.append(gantry);
+  accidentLayer = sv('g', { 'data-testid': 'accidents' }) as SVGGElement;
+  antiText = sv('text', { x: projectX(L, L.antiCollisionX), y: BEAM_Y - 34, 'text-anchor': 'middle', 'font-size': 24, fill: 'currentColor', 'data-testid': 'anti-collision' }) as SVGTextElement;
+  view.append(accidentLayer, antiText);
   baseVb = defaultViewBox(L);
   if (vb[2] === 1) vb = [...baseVb];
   setVb();
@@ -143,6 +147,14 @@ function updateScene() {
     });
     return rect;
   }));
+  accidentLayer.replaceChildren(...world.accidents.map((a) => {
+    const g = sv('g', { 'data-testid': 'accident-mark', 'data-kind': a.kind, transform: `translate(${projectX(L, a.world.x)} ${projectY(a.world.y)})` });
+    g.append(sv('circle', { r: 26, fill: 'rgba(214,40,40,0.25)', stroke: '#d62828', 'stroke-width': 4 }),
+      sv('path', { d: 'M-14 -14 L14 14 M14 -14 L-14 14', stroke: '#d62828', 'stroke-width': 5 }));
+    return g;
+  }));
+  antiText.textContent = `防撞 ${world.antiCollision ? '已触发' : '正常'} X≥${L.antiCollisionX}`;
+  antiText.setAttribute('fill', world.antiCollision ? '#d62828' : 'currentColor');
   const act = (g: SVGGElement, at: number | null) => g.setAttribute('opacity', at !== null && serverT - at < FLOW_MS && serverT >= at ? '1' : '0.35');
   act(upstreamIcon, world.flow.upstreamAt);
   act(downstreamIcon, world.flow.downstreamAt);
@@ -204,7 +216,7 @@ function setupViewGestures() {
 }
 
 // ---------- 标签页 ----------
-const TABS = ['IO', '供料', '曲线', '日志', '现场布局', '离线'];
+const TABS = ['IO', '供料', '事故', '曲线', '日志', '现场布局', '离线'];
 let tab = 'IO';
 
 function buildTabs() {
@@ -270,6 +282,17 @@ function renderTab(rebuild: boolean) {
       const f = world.flow;
       body.querySelector('[data-testid=flow-status]')!.textContent =
         `定时放料：${f.feederIntervalMs === null ? '关' : f.feederIntervalMs + ' ms'}；成品取走：${f.takeAwayDelayMs === null ? '手动' : f.takeAwayDelayMs + ' ms 后'}；转子 ${world.rotors.length} 个`;
+    }
+  } else if (tab === '事故') {
+    if (rebuild || !body.querySelector('[data-accidents]')) {
+      body.replaceChildren(el('div', { 'data-accidents': '1' }, ''));
+      body.firstElementChild!.append(el('p', { 'data-testid': 'anti-status' }), el('div', { 'data-testid': 'accident-list' }));
+    }
+    if (world) {
+      body.querySelector('[data-testid=anti-status]')!.textContent = `虚拟防撞传感器：${world.antiCollision ? '已触发' : '正常'}（输出位预留，固件暂不读）`;
+      body.querySelector('[data-testid=accident-list]')!.replaceChildren(...(world.accidents.length
+        ? [...world.accidents].reverse().map((a) => el('div', { class: 'card', style: 'border-color:#d62828;color:#d62828', 'data-testid': 'accident-row' }, `${(a.t / 1000).toFixed(2)}s  ${a.text}  @(${a.world.x.toFixed(0)}, ${a.world.y.toFixed(0)})`))
+        : [el('p', { class: 'hint' }, '没有事故')]));
     }
   } else if (tab === '现场布局') {
     if (rebuild || !body.querySelector('[data-layout]')) renderLayoutForm(body);
@@ -376,7 +399,7 @@ function updateBridge() {
 const FIELDS: [string, string][] = [
   ['beamLength', '横梁长度 mm'], ['y1y2Spacing', 'Y1-Y2 间距 mm'],
   ['stations.pickup', '取料位 mm'], ['stations.process', '加工位 mm'], ['stations.finish', '成品位 mm'],
-  ['waitX', '等待位 X mm'], ['limits.xRight', 'X 右限位 mm'], ['limits.xLeft', 'X 左限位 mm'],
+  ['waitX', '等待位 X mm'], ['limits.xRight', 'X 右限位 mm'], ['limits.xLeft', 'X 左限位 mm'], ['antiCollisionX', '防撞位置 X mm'], ['clawTolerance.align', '爪对中容差 mm'], ['clawTolerance.depth', '爪高度容差 mm'],
   ['drops.end', '两端下降 mm'], ['drops.process', '加工位下降 mm'],
   ['rotor.diameter', '转子直径 mm'], ['rotor.length', '转子长度 mm'],
   ['laser.offsetRight', '激光偏移 mm'], ['laser.rangeMin', '量程下限 mm'], ['laser.rangeMax', '量程上限 mm'], ['laser.mountAbove', '激光高出爪尖 mm'],

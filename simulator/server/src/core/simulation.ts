@@ -42,8 +42,21 @@ export interface BridgeState {
   edges: EdgeRecord[]; // 最近的输入边沿（微秒时间戳，已展开 32 位回绕）
 }
 
+const CLAW_LABEL = { right: '右爪', left: '左爪' } as const;
+const STATION_LABEL = { pickup: '取料位', process: '加工位', finish: '成品位' } as const;
 const EDGE_LOG = 50;
 const EVENT_LOG = 50;
+
+export type AccidentKind =
+  | 'collision' // X 移动时升降轴未回顶部
+  | 'overTravel' // 轴超出行程
+  | 'antiCollision' // X 越过防撞传感器
+  | 'emptyGrip' // 空夹
+  | 'dropped' // 掉料
+  | 'doublePlace' // 重复放料
+  | 'misaligned'; // 抓偏
+/** 机械事故：world 为事故发生处的世界坐标（X 向左为正、Y 向下为正，mm），供正视图标红定位 */
+export interface Accident { id: number; t: number; kind: AccidentKind; text: string; world: { x: number; y: number } }
 
 export interface SimEvent { t: number; text: string }
 export interface FlowState {
@@ -56,6 +69,9 @@ export interface FlowState {
 
 export interface WorldState {
   rotors: RotorState[];
+  accidents: Accident[];
+  /** 虚拟防撞传感器状态（true = 已触发）；回送输出位仅预留 */
+  antiCollision: boolean;
   events: SimEvent[];
   flow: FlowState;
   t: number;
@@ -94,6 +110,79 @@ export function createSimulation(initial: Layout): Simulation {
   const rotorStore = createRotorStore();
   const events: SimEvent[] = [];
   const log = (text: string) => { events.push({ t, text }); if (events.length > EVENT_LOG) events.shift(); };
+  const accidents: Accident[] = [];
+  let nextAccidentId = 1;
+  const accident = (kind: AccidentKind, text: string, world: { x: number; y: number }) => {
+    accidents.push({ id: nextAccidentId++, t, kind, text, world });
+    if (accidents.length > EVENT_LOG) accidents.shift();
+    log(`事故：${text}`);
+  };
+  const clawPos = (c: ClawName) => {
+    const mm = mmAll();
+    return { x: clawWorldX(layout, c, mm.x), y: mm[c === 'right' ? 'y1' : 'y2'] };
+  };
+  const heldBy = (c: ClawName) => rotorStore.list().find((r) => r.place.kind === 'claw' && r.place.claw === c)?.id ?? null;
+  const stationDepth = (s: StationName) => (s === 'process' ? layout.drops.process : layout.drops.end);
+  /** 爪状态变化（手动或桥接板输入）；只在电平翻转时处理抓放 */
+  const setClawState = (c: ClawName, grip: boolean) => {
+    if (claws[c] === grip) return;
+    claws[c] = grip;
+    const p = clawPos(c);
+    const tol = layout.clawTolerance;
+    if (grip) {
+      const near = rotorStates().find((r) => r.place.kind === 'station'
+        && Math.abs(p.y - r.topY) <= tol.depth && Math.abs(p.x - r.x) <= layout.rotor.length / 2);
+      if (!near) { accident('emptyGrip', `${CLAW_LABEL[c]}空夹：抓取处没有转子`, p); return; }
+      rotorStore.attachToClaw(near.id, c, t);
+      if (Math.abs(p.x - near.x) > tol.align) {
+        accident('misaligned', `${CLAW_LABEL[c]}抓偏：偏离转子中心 ${Math.abs(p.x - near.x).toFixed(1)}mm（容差 ${tol.align}mm）`, p);
+      }
+    } else {
+      const id = heldBy(c);
+      if (id === null) return;
+      const st = (['pickup', 'process', 'finish'] as const).find((s) =>
+        Math.abs(p.x - layout.stations[s]) <= tol.align && Math.abs(p.y - stationDepth(s)) <= tol.depth);
+      if (!st) {
+        rotorStore.remove(id);
+        accident('dropped', `${CLAW_LABEL[c]}掉料：在不是放置点的位置释放转子`, p);
+      } else if (!rotorStore.placeAtStation(id, st, t)) {
+        rotorStore.remove(id);
+        accident('doublePlace', `${CLAW_LABEL[c]}重复放料：${STATION_LABEL[st]}已有转子`, p);
+      }
+    }
+  };
+  // 运动类事故：按"一次事故"去重，持续的同一状态不重复报告
+  const overLatched: Record<AxisName, boolean> = { x: false, y1: false, y2: false };
+  let antiLatched = false;
+  let collisionLatched = false;
+  let lastXMoveT = -Infinity;
+  const COLLISION_GAP_MS = 100; // X 停止超过这个时间再动，算新的一次
+  const AXIS_LABEL = { x: 'X', y1: 'Y1', y2: 'Y2' } as const;
+  /** 轴位置变化之后检查撞机、超行程、防撞（任何来源：手动、桥接快照） */
+  const checkMotion = (prevX: number) => {
+    const mm = mmAll();
+    const tip = Math.max(mm.y1, mm.y2);
+    if (steps.x !== prevX) {
+      const lowered = (['y1', 'y2'] as const).filter((a) => mm[a] > EPS);
+      if (lowered.length === 0) collisionLatched = false;
+      else if (!collisionLatched || t - lastXMoveT >= COLLISION_GAP_MS) {
+        accident('collision', `撞机：X 移动时 ${lowered.map((a) => AXIS_LABEL[a]).join('、')} 未回到顶部`, { x: mm.x, y: tip });
+        collisionLatched = true;
+      }
+      lastXMoveT = t;
+    }
+    for (const a of ['x', 'y1', 'y2'] as const) {
+      const c = layout.axes[a];
+      const over = mm[a] < c.minMm - EPS || mm[a] > c.maxMm + EPS;
+      if (over && !overLatched[a]) {
+        accident('overTravel', `超行程：${AXIS_LABEL[a]} 到 ${mm[a].toFixed(1)}mm（行程 ${c.minMm}~${c.maxMm}mm）`, { x: mm.x, y: a === 'x' ? tip : mm[a] });
+      }
+      overLatched[a] = over;
+    }
+    const anti = mm.x >= layout.antiCollisionX - EPS;
+    if (anti && !antiLatched) accident('antiCollision', `越过防撞传感器：X 到 ${mm.x.toFixed(1)}mm`, { x: mm.x, y: tip });
+    antiLatched = anti;
+  };
   const flow: FlowState = { upstreamAt: null, downstreamAt: null, feederIntervalMs: null, takeAwayDelayMs: null, forceIncomingUntil: null };
   let nextFeedAt: number | null = null;
   const mmAll = () => ({ x: mmOf('x'), y1: mmOf('y1'), y2: mmOf('y2') });
@@ -140,18 +229,27 @@ export function createSimulation(initial: Layout): Simulation {
     return usBase;
   };
 
+  const syncClaws = (bits: number) => {
+    setClawState('right', ((bits >> INPUTS.findIndex((i) => i.name === 'clawRight')) & 1) === 1);
+    setClawState('left', ((bits >> INPUTS.findIndex((i) => i.name === 'clawLeft')) & 1) === 1);
+  };
   const onMessage = (m: BridgeMessage) => {
     switch (m.type) {
-      case 'snapshot':
+      case 'snapshot': {
+        const prevX = steps.x;
         steps.x = m.x; steps.y1 = m.y1; steps.y2 = m.y2;
         inputs = m.inputs;
+        syncClaws(m.inputs);
         unwrapUs(m.tUs);
         bridge.snapshots++;
         bridge.lastSnapshotT = t;
+        checkMotion(prevX);
         break;
+      }
       case 'edge': {
         const us = unwrapUs(m.tUs);
         inputs = m.inputs;
+        syncClaws(m.inputs);
         INPUTS.forEach((inp, i) => {
           if ((m.changed >> i) & 1) {
             bridge.edges.push({ tUs: us, name: inp.name, level: ((m.inputs >> i) & 1) as 0 | 1 });
@@ -230,14 +328,20 @@ export function createSimulation(initial: Layout): Simulation {
           if (input.name === 'finishOccupied' || input.name === 'pickupAndFinish') rotorStore.add('finish', t);
           log(`预置场景：${input.name}`);
           break;
-        case 'manualMove':
+        case 'manualMove': {
+          const prevX = steps.x;
           steps[input.axis] = clampSteps(input.axis, stepsOf(input.axis, input.mm));
+          checkMotion(prevX);
           break;
-        case 'axisSteps':
+        }
+        case 'axisSteps': {
+          const prevX = steps.x;
           steps[input.axis] = input.steps;
+          checkMotion(prevX);
           break;
+        }
         case 'setClaw':
-          claws[input.claw] = input.grip;
+          setClawState(input.claw, input.grip);
           break;
         case 'forceSensor':
           forced[input.sensor] = input.mode;
@@ -271,7 +375,7 @@ export function createSimulation(initial: Layout): Simulation {
         ...OUTPUTS.map((e, i): IoEntry => ({ ...e, dir: 'out', level: ((out >> i) & 1) as 0 | 1 })),
       ];
       return {
-        rotors: rotorStates(), events: events.map((e) => ({ ...e })), flow: { ...flow },
+        rotors: rotorStates(), accidents: accidents.map((a) => ({ ...a, world: { ...a.world } })), antiCollision: mmOf('x') >= layout.antiCollisionX, events: events.map((e) => ({ ...e })), flow: { ...flow },
         t, axes: { x: axis('x'), y1: axis('y1'), y2: axis('y2') }, claws: { ...claws }, forced: { ...forced },
         bridge: { ...bridge, edges: bridge.edges.map((e) => ({ ...e })) }, io,
       };

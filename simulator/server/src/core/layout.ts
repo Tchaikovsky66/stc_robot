@@ -15,6 +15,10 @@ export interface Layout {
   /** X 轴等待位（机械手 X 坐标，非世界坐标） */
   waitX: number;
   limits: { xRight: number; xLeft: number }; // 限位触发位置（X 坐标 mm）
+  /** 虚拟防撞传感器：X 坐标 >= 该值时触发（位于左侧行程之外） */
+  antiCollisionX: number;
+  /** 爪抓放判定容差 mm：align 水平对中容差，depth 爪尖与工位高度的容差 */
+  clawTolerance: { align: number; depth: number };
   drops: { end: number; process: number }; // 下降深度 mm
   rotor: { diameter: number; length: number };
   /** offsetRight：激光在右爪右侧的偏移（左检测镜像到左爪左侧）；mountAbove：激光比爪尖高出多少 mm */
@@ -31,6 +35,8 @@ export function defaultLayout(): Layout {
     stations: { pickup: 0, process: 500, finish: 760 + 320 },
     waitX: 180,
     limits: { xRight: -30, xLeft: 1100 },
+    antiCollisionX: 1120,
+    clawTolerance: { align: 10, depth: 10 },
     drops: { end: 50, process: 400 },
     rotor: { diameter: 40, length: 150 },
     laser: { offsetRight: 30, rangeMin: 20, rangeMax: 100, mountAbove: 30 },
@@ -57,6 +63,9 @@ export function validateLayout(l: unknown): string[] {
   for (const k of ['pickup', 'process', 'finish'] as const) num(o.stations?.[k], `stations.${k}`);
   num(o.limits?.xRight, 'limits.xRight');
   num(o.limits?.xLeft, 'limits.xLeft');
+  num(o.antiCollisionX, 'antiCollisionX');
+  num(o.clawTolerance?.align, 'clawTolerance.align', true);
+  num(o.clawTolerance?.depth, 'clawTolerance.depth', true);
   num(o.drops?.end, 'drops.end', true);
   num(o.drops?.process, 'drops.process', true);
   num(o.rotor?.diameter, 'rotor.diameter', true);
