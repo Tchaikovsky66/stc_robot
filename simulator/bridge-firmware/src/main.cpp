@@ -1,5 +1,5 @@
 // ESP32 桥接板：数 X/Y1/Y2 步进脉冲（PCNT），采集爪与握手信号，旁听屏幕 TXD，经 USB 串口上报；
-// 接收服务端回送输出电平。上电与失联超时时所有回送信号回到“未触发”（全 1）。
+// 接收服务端回送输出电平。上电与失联超时时各路回送信号回到各自“未触发”电平（按信号极性，不一定是 1）。
 #include <Arduino.h>
 #include <driver/pcnt.h>
 
@@ -86,12 +86,13 @@ static void IRAM_ATTR onInputChange() {
 }
 
 // ---------------- 回送输出 ----------------
-static uint16_t g_outputs = SAFE_OUTPUTS;
+static uint16_t g_safe = DEFAULT_SAFE_OUTPUTS;  // 断线超时回到的电平，服务端用 0x82 帧更新
+static uint16_t g_outputs = DEFAULT_SAFE_OUTPUTS;
 static uint32_t g_lastRxMs = 0;
 static bool g_haveHost = false;
 
 static void applyOutputs(uint16_t v) {
-  g_outputs = v & SAFE_OUTPUTS;
+  g_outputs = v & OUT_MASK;
   for (int i = 0; i < OUT_COUNT; i++) digitalWrite(OUT_PIN[i], (g_outputs >> i) & 1);
 }
 
@@ -101,7 +102,9 @@ static void pumpHost() {
   while (Serial.available()) {
     g_parser.put((uint8_t)Serial.read());
     while (g_parser.next()) {
-      if (g_parser.type == proto::TYPE_SET_OUTPUTS && g_parser.len == 2) {
+      if (g_parser.type == proto::TYPE_SET_SAFE && g_parser.len == 2) {
+        g_safe = proto::get16(g_parser.payload) & OUT_MASK;
+      } else if (g_parser.type == proto::TYPE_SET_OUTPUTS && g_parser.len == 2) {
         applyOutputs(proto::get16(g_parser.payload));
         g_lastRxMs = millis();
         g_haveHost = true;
@@ -115,8 +118,8 @@ static void sendFrame(const uint8_t* f, size_t n) {
 }
 
 void setup() {
-  // 1. 先把所有回送输出置为安全值（未触发），245 仍被 /OE 外部上拉禁用
-  for (int i = 0; i < OUT_COUNT; i++) { pinMode(OUT_PIN[i], OUTPUT); digitalWrite(OUT_PIN[i], HIGH); }
+  // 1. 先把所有回送输出置为各自“未触发”的安全值，245 仍被 /OE 外部上拉禁用
+  for (int i = 0; i < OUT_COUNT; i++) { pinMode(OUT_PIN[i], OUTPUT); digitalWrite(OUT_PIN[i], (DEFAULT_SAFE_OUTPUTS >> i) & 1); }
   // 2. 再使能 245
   pinMode(OE_PIN, OUTPUT);
   digitalWrite(OE_PIN, LOW);
@@ -140,9 +143,9 @@ void loop() {
   uint8_t f[proto::MAX_FRAME];
 
   pumpHost();
-  // 与服务端失联超过超时时间：回到安全默认（全部未触发）
+  // 与服务端失联超过超时时间：每一路回到各自“未触发”电平（g_safe），不是一律置 1
   if (g_haveHost && millis() - g_lastRxMs > LINK_TIMEOUT_MS) {
-    applyOutputs(SAFE_OUTPUTS);
+    applyOutputs(g_safe);
     g_haveHost = false;
   }
 

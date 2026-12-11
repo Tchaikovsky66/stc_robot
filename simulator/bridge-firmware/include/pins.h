@@ -22,7 +22,8 @@ constexpr int SCREEN_RX_PIN = 16;  // 迪文屏 TXD 旁听（P3.1），UART2 RX�
 constexpr long SCREEN_BAUD = 57600;
 
 // ---- ESP32 -> 单片机（经 74HCT245，5V 供电，每路串 1kΩ）----
-// 位序与服务端 io.ts 的 OUTPUTS 一致；0 有效，1 = 未触发（安全默认）。
+// 位序与服务端 io.ts 的 OUTPUTS 一致。有效电平按信号：除 P2.0/P2.1（默认高有效）外 0 有效；
+// “未触发”电平因信号而异，断线超时回到的就是各路“未触发”电平（服务端用 0x82 帧下发，见 DEFAULT_SAFE_OUTPUTS）。
 constexpr int OUT_COUNT = 12;
 constexpr int OUT_PIN[OUT_COUNT] = {
     13,  // bit0  X 右限位 P1.3
@@ -40,7 +41,11 @@ constexpr int OUT_PIN[OUT_COUNT] = {
 };
 constexpr int OE_PIN = 17;  // 74HCT245 的 /OE：外部 10k 上拉到 3.3V，固件把输出置安全值后才拉低使能
 
-constexpr uint16_t SAFE_OUTPUTS = (1u << OUT_COUNT) - 1;  // 全部 1 = 全部未触发
+constexpr uint16_t OUT_MASK = (1u << OUT_COUNT) - 1;
+// 上电与服务端尚未下发 0x82 帧时的安全电平，必须与默认现场布局的“全部未触发”一致：
+// P2.0 有无转子、P2.1 异常（默认高有效）未触发 = 0；P2.2 原位置（低有效）未触发 = 1；其余 0 有效 -> 1。
+// 不是 0/0/0：P2.0=P2.1=P2.2=0 会触发固件“模拟下一步”后门。服务端布局改了极性后会下发新值覆盖。
+constexpr uint16_t DEFAULT_SAFE_OUTPUTS = 0x0E7F;
 constexpr uint32_t LINK_TIMEOUT_MS = 1000;                // 超过此时间没收到服务端帧，回到安全默认
 constexpr uint32_t SNAPSHOT_PERIOD_US = 10000;
 constexpr long USB_BAUD = 921600;

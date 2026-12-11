@@ -274,3 +274,28 @@ test('录制与回放：握手、异常、网页急停都是核心输入，同�
   assert.equal(replay.outputs(), live.outputs());
   assert.equal(replay.world().machine.state, 'estop');
 });
+
+test('断线安全电平按信号逐位给出：默认极性下 P2.0/P2.1 未触发 = 0，P2.2 未触发（不在原位）= 1，其余 = 1', () => {
+  const sim = withMachine();
+  const safe = sim.safeOutputs();
+  const bit = (n: OutputName) => (safe >> outputBit(n)) & 1;
+  assert.deepEqual(['machineHasRotor', 'machineFault', 'machineHome'].map((n) => bit(n as OutputName)), [0, 0, 1]);
+  assert.equal(safe, 0x0e7f);
+  // 不是 0/0/0 后门：安全态下固件不会被“模拟下一步”放行
+  assert.notDeepEqual([bit('machineHasRotor'), bit('machineFault'), bit('machineHome')], [0, 0, 0]);
+});
+
+test('安全电平跟随布局极性：有无转子、异常改成低有效后，未触发 = 1', () => {
+  const sim = withMachine((l) => { l.machine.hasRotorActiveLevel = 0; l.machine.faultActiveLevel = 0; });
+  assert.equal(sim.safeOutputs(), 0x0fff);
+});
+
+test('世界状态里每路 IO 带有效电平与是否有效，面板据此一致显示', () => {
+  const sim = withMachine();
+  const io = (n: string) => sim.world().io.find((e) => e.name === n)!;
+  // 空闲空设备：P2.0 = 0（高有效 -> 无效），P2.2 = 0（低有效 -> 有效）
+  assert.deepEqual([io('machineHasRotor').activeLevel, io('machineHasRotor').active], [1, false]);
+  assert.deepEqual([io('machineHome').activeLevel, io('machineHome').active], [0, true]);
+  assert.deepEqual([io('rightDetect').activeLevel, io('rightDetect').active], [0, false]);
+  assert.deepEqual([io('clawRight').activeLevel, io('clawRight').active], [1, null]); // 尚未收到桥接板数据
+});

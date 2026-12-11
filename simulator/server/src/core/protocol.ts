@@ -11,12 +11,14 @@ export const TYPE_SNAPSHOT = 0x01; // 上行：每 10ms 快照
 export const TYPE_EDGE = 0x02; // 上行：输入 IO 边沿（立即发送）
 export const TYPE_SCREEN = 0x03; // 上行：旁听到的迪文屏 TXD 字节
 export const TYPE_SET_OUTPUTS = 0x81; // 下行：设置回送输出电平（兼心跳）
+export const TYPE_SET_SAFE = 0x82; // 下行：断线超时后各路回送输出要回到的“未触发”电平
 
 export type BridgeMessage =
   | { type: 'snapshot'; tUs: number; x: number; y1: number; y2: number; inputs: number; outputs: number }
   | { type: 'edge'; tUs: number; inputs: number; changed: number }
   | { type: 'screen'; tUs: number; data: Uint8Array }
-  | { type: 'setOutputs'; outputs: number };
+  | { type: 'setOutputs'; outputs: number }
+  | { type: 'setSafeOutputs'; safe: number };
 
 export function crc16(bytes: Uint8Array): number {
   let crc = 0xffff;
@@ -69,6 +71,11 @@ export function encode(m: BridgeMessage): Uint8Array {
       p.setUint16(0, m.outputs, true);
       return frame(TYPE_SET_OUTPUTS, new Uint8Array(p.buffer));
     }
+    case 'setSafeOutputs': {
+      const p = new DataView(new ArrayBuffer(2));
+      p.setUint16(0, m.safe, true);
+      return frame(TYPE_SET_SAFE, new Uint8Array(p.buffer));
+    }
   }
 }
 
@@ -87,6 +94,9 @@ function parse(type: number, p: Uint8Array): BridgeMessage | undefined {
     case TYPE_SET_OUTPUTS:
       if (p.length !== 2) return undefined;
       return { type: 'setOutputs', outputs: v.getUint16(0, true) };
+    case TYPE_SET_SAFE:
+      if (p.length !== 2) return undefined;
+      return { type: 'setSafeOutputs', safe: v.getUint16(0, true) };
     default:
       return undefined; // 未知类型：校验通过但忽略，向后兼容
   }

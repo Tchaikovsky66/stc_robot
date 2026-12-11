@@ -5,7 +5,7 @@ import { createRotorStore, laserReading, rotorGeometry, clawWorldX, type ClawNam
 import { createMotionTracker, type MotionView } from './motion.ts';
 import { createMachine, type MachineView } from './machine.ts';
 import { createScreenListener, type ScreenState } from './screen.ts';
-import { INPUTS, OUTPUTS, SAFE_OUTPUTS, inputBit, outputBit, type InputName } from './io.ts';
+import { INPUTS, OUTPUTS, SAFE_OUTPUTS, inputBit, outputActiveLevel, outputBit, safeOutputs, type InputName } from './io.ts';
 
 export type { ClawName, RotorState, StationName } from './rotors.ts';
 export type Preset = 'empty' | 'pickupLoaded' | 'finishOccupied' | 'pickupAndFinish';
@@ -43,7 +43,8 @@ export type SimInput = { t: number } & (
 export interface AxisState { steps: number; mm: number }
 
 export interface EdgeRecord { tUs: number; name: InputName; level: 0 | 1 }
-export interface IoEntry { name: string; pin: string; label: string; dir: 'in' | 'out'; level: 0 | 1 | null }
+/** activeLevel：该信号“有效”时的电平；active：当前是否有效（电平未知时 null） */
+export interface IoEntry { name: string; pin: string; label: string; dir: 'in' | 'out'; level: 0 | 1 | null; activeLevel: 0 | 1; active: boolean | null }
 export interface BridgeState {
   link: boolean;
   lastSnapshotT: number | null; // 最近一帧快照到达时的核心时间 ms
@@ -107,8 +108,10 @@ export interface WorldState {
 
 export interface Simulation {
   apply(input: SimInput): void;
-  /** 回送输出电平位图（位定义见 io.ts；0 有效，1 未触发） */
+  /** 回送输出电平位图（位定义见 io.ts；有效电平按信号，默认除有无转子/异常外 0 有效） */
   outputs(): number;
+  /** 断线超时后桥接板各路回送输出要回到的电平（每路“未触发”），随布局极性变化 */
+  safeOutputs(): number;
   world(): WorldState;
   layout(): Layout;
   /** 转子世界模型入口，供爪搬运逻辑使用 */
@@ -323,10 +326,8 @@ export function createSimulation(initial: Layout): Simulation {
   };
 
   const EPS = 1e-9;
-  const ACTIVE_ZERO = 0;
   /** 信号"有效"时的电平：除加工设备有无转子/异常外一律 0 有效 */
-  const activeLevel = (name: SensorName): 0 | 1 =>
-    name === 'machineHasRotor' ? layout.machine.hasRotorActiveLevel : name === 'machineFault' ? layout.machine.faultActiveLevel : ACTIVE_ZERO;
+  const activeLevel = (name: SensorName): 0 | 1 => outputActiveLevel(name, layout.machine);
 
   /** 按布局与世界状态计算 12 路回送输出 */
   const computeOutputs = (): number => {
@@ -451,12 +452,20 @@ export function createSimulation(initial: Layout): Simulation {
       }
     },
     outputs: computeOutputs,
+    safeOutputs: () => safeOutputs(layout.machine),
     world() {
       const axis = (a: AxisName): AxisState => ({ steps: steps[a], mm: mmOf(a) });
       const out = computeOutputs();
       const io: IoEntry[] = [
-        ...INPUTS.map((e, i): IoEntry => ({ ...e, dir: 'in', level: inputs === null ? null : (((inputs >> i) & 1) as 0 | 1) })),
-        ...OUTPUTS.map((e, i): IoEntry => ({ ...e, dir: 'out', level: ((out >> i) & 1) as 0 | 1 })),
+        ...INPUTS.map((e, i): IoEntry => {
+          const level = inputs === null ? null : (((inputs >> i) & 1) as 0 | 1);
+          return { name: e.name, pin: e.pin, label: e.label, dir: 'in', level, activeLevel: e.active, active: level === null ? null : level === e.active };
+        }),
+        ...OUTPUTS.map((e, i): IoEntry => {
+          const level = ((out >> i) & 1) as 0 | 1;
+          const activeLevel = outputActiveLevel(e.name, layout.machine);
+          return { name: e.name, pin: e.pin, label: e.label, dir: 'out', level, activeLevel, active: level === activeLevel };
+        }),
       ];
       const mv = machine.view();
       return {

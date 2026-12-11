@@ -22,6 +22,8 @@ int main() {
   uint8_t f[proto::MAX_FRAME];
   size_t n = proto::encodeSetOutputs(f, 0x0FFF);
   CHECK(hex(f, n) == "a58102ff0f3cb3");
+  n = proto::encodeSetSafeOutputs(f, 0x0E7F);
+  CHECK(hex(f, n) == "a582027f0e5923");
   n = proto::encodeSnapshot(f, 123456, -2000, 40, 7, 5, 0x0FFE);
   CHECK(hex(f, n) == "a5011440e2010030f8ffff28000000070000000500fe0f9e40");
 
@@ -47,6 +49,12 @@ int main() {
     }
   }
   CHECK(got == 2);
+
+  // 断线安全电平帧：解析后类型与载荷正确
+  proto::Parser q;
+  n = proto::encodeSetSafeOutputs(f, 0x0E7F);
+  for (size_t i = 0; i < n; i++) q.put(f[i]);
+  CHECK(q.next() && q.type == proto::TYPE_SET_SAFE && q.len == 2 && proto::get16(q.payload) == 0x0E7F);
   CHECK(p.crcErrors >= 1);
   if (fails == 0) printf("host_protocol: 全部通过\n");
   return fails ? 1 : 0;

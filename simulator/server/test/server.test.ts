@@ -126,3 +126,28 @@ test('桥接板：上行快照推到网页，限位按布局回送到串口，�
 });
 
 const until2 = async (cond: () => boolean) => { for (let i = 0; i < 400 && !cond(); i++) await new Promise((r) => setTimeout(r, 5)); assert.ok(cond()); };
+
+test('桥接板：连接后下发断线安全电平（默认布局 0x0e7f），改极性保存布局后重发', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sim-'));
+  const written: Uint8Array[] = [];
+  const t0 = Date.now();
+  const srv = await startServer({
+    port: 0, host: '127.0.0.1', dataDir: dir, staticDir: dir, now: () => Date.now() - t0,
+    bridge: { retryMs: 5, heartbeatMs: 1000, open: async () => ({ onData: () => {}, onClose: () => {}, write: (b) => { written.push(b); }, close: () => {} }) },
+  });
+  const safes = () => createDecoder().push(Uint8Array.from(written.flatMap((w) => [...w]))).flatMap((f) => (f.type === 'setSafeOutputs' ? [f.safe] : []));
+  const waitFor = async (pred: () => boolean) => { for (let i = 0; i < 400 && !pred(); i++) await new Promise((r) => setTimeout(r, 5)); assert.ok(pred(), JSON.stringify(safes())); };
+  await waitFor(() => safes().length >= 1);
+  assert.equal(safes()[0], 0x0e7f);
+  // 安全电平必须先于回送输出到达，这样超时回退不会用到旧值
+  const types = createDecoder().push(Uint8Array.from(written.flatMap((w) => [...w]))).map((f) => f.type);
+  assert.ok(types.indexOf('setSafeOutputs') < types.indexOf('setOutputs'));
+  const c = await connect(srv.port);
+  await c.next((m) => m.type === 'state');
+  const layout = defaultLayout();
+  layout.machine.hasRotorActiveLevel = 0;
+  layout.machine.faultActiveLevel = 0;
+  c.ws.send(JSON.stringify({ type: 'op', op: { kind: 'setLayout', layout } }));
+  await waitFor(() => safes().at(-1) === 0x0fff);
+  await srv.close();
+});

@@ -10,18 +10,21 @@ test('CRC-16/CCITT-FALSE 校验值（标准测试向量 "123456789" = 0x29B1）'
 
 test('固定字节：线上格式的已知帧（固件 host 测试 test/host_protocol.cpp 断言同一组字节）', () => {
   assert.equal(Buffer.from(encode({ type: 'setOutputs', outputs: 0x0fff })).toString('hex'), 'a58102ff0f3cb3');
+  // 断线安全电平：默认布局下 P2.0/P2.1（高有效）未触发 = 0，其余 = 1
+  assert.equal(Buffer.from(encode({ type: 'setSafeOutputs', safe: 0x0e7f })).toString('hex'), 'a582027f0e5923');
   assert.equal(
     Buffer.from(encode({ type: 'snapshot', tUs: 123456, x: -2000, y1: 40, y2: 7, inputs: 5, outputs: 0x0ffe })).toString('hex'),
     'a5011440e2010030f8ffff28000000070000000500fe0f9e40',
   );
 });
 
-test('四种消息编码后再解码得到原值（含负步数）', () => {
+test('五种消息编码后再解码得到原值（含负步数）', () => {
   const msgs: BridgeMessage[] = [
     snap,
     { type: 'edge', tUs: 4_000_000_000, inputs: 0b1000, changed: 0b1000 },
     { type: 'screen', tUs: 7, data: Uint8Array.from([0x5a, 0xa5, 0x03, 0x80]) },
     { type: 'setOutputs', outputs: 0x0123 },
+    { type: 'setSafeOutputs', safe: 0x0e7f },
   ];
   const d = createDecoder();
   const out = d.push(Uint8Array.from(msgs.flatMap((m) => [...encode(m)])));

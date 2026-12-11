@@ -121,9 +121,14 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
 
   // 桥接板：上行字节进核心；回送输出变化立即下发，并按心跳周期重发（固件超时会回到安全默认）
   let link: ReturnType<typeof createBridgeLink> | undefined;
+  // 断线安全电平随布局极性变化：每次回送输出之前都带上（7 字节，便宜），固件超时就回到最近收到的这份
+  const pushOutputs = () => {
+    link?.write(encode({ type: 'setSafeOutputs', safe: sim.safeOutputs() }));
+    link?.write(encode({ type: 'setOutputs', outputs: sim.outputs() }));
+  };
   const timers: ReturnType<typeof setInterval>[] = [];
   if (opts.bridge) {
-    const sendOutputs = () => link?.write(encode({ type: 'setOutputs', outputs: sim.outputs() }));
+    const sendOutputs = pushOutputs;
     let lastSent = -1;
     let dirty = false;
     let lastBroadcast = 0;
@@ -154,7 +159,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     const sig = JSON.stringify([w.rotors, w.flow, w.machine, w.estopPressed]);
     if (sig === lastFlow) return;
     lastFlow = sig;
-    if (link) link.write(encode({ type: 'setOutputs', outputs: sim.outputs() }));
+    pushOutputs();
     broadcast();
   }, 100));
   timers.push(setInterval(() => {
@@ -203,7 +208,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         if (replayer) throw new Error('回放模式下不接受操作，请先退出回放');
         const op = { ...msg.op, t: stamp() } as SimInput;
         applyLive(op);
-        if (link) link.write(encode({ type: 'setOutputs', outputs: sim.outputs() }));
+        pushOutputs();
         if (op.kind === 'setLayout') writeFileSync(layoutFile, JSON.stringify(sim.layout(), null, 2));
         broadcast();
       } catch (e) {

@@ -15,6 +15,7 @@ constexpr uint8_t TYPE_SNAPSHOT = 0x01;
 constexpr uint8_t TYPE_EDGE = 0x02;
 constexpr uint8_t TYPE_SCREEN = 0x03;
 constexpr uint8_t TYPE_SET_OUTPUTS = 0x81;
+constexpr uint8_t TYPE_SET_SAFE = 0x82;  // 下行：断线超时后各路回送输出回到的“未触发”电平
 
 inline uint16_t crc16(const uint8_t* p, size_t n) {
   uint16_t crc = 0xFFFF;
@@ -57,6 +58,11 @@ inline size_t encodeScreen(uint8_t* out, uint32_t tUs, const uint8_t* data, size
 inline size_t encodeSetOutputs(uint8_t* out, uint16_t outputs) {
   put16(out + 3, outputs);
   return seal(out, TYPE_SET_OUTPUTS, 2);
+}
+
+inline size_t encodeSetSafeOutputs(uint8_t* out, uint16_t safe) {
+  put16(out + 3, safe);
+  return seal(out, TYPE_SET_SAFE, 2);
 }
 
 // 自同步解析器：put() 喂字节，next() 取出一帧。校验失败或长度越界只丢一个字节再重新找 0xA5。

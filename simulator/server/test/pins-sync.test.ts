@@ -2,7 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { INPUTS, OUTPUTS } from '../src/core/io.ts';
+import { defaultLayout } from '../src/core/layout.ts';
+import { INPUTS, OUTPUTS, safeOutputs } from '../src/core/io.ts';
 
 const header = readFileSync(new URL('../../bridge-firmware/include/pins.h', import.meta.url), 'utf8');
 
@@ -27,3 +28,9 @@ for (const [arr, countName, list] of [['IN_PIN', 'IN_COUNT', INPUTS], ['OUT_PIN'
     assert.equal(new Set(rows.map((r) => r.gpio)).size, rows.length, 'GPIO 不能重复');
   });
 }
+
+test('pins.h 的上电安全电平 DEFAULT_SAFE_OUTPUTS 等于默认布局下每路“未触发”电平（不是 0/0/0 后门）', () => {
+  const m = /DEFAULT_SAFE_OUTPUTS\s*=\s*(0x[0-9A-Fa-f]+)/.exec(header);
+  assert.ok(m, 'pins.h 里找不到 DEFAULT_SAFE_OUTPUTS');
+  assert.equal(Number(m[1]), safeOutputs(defaultLayout().machine));
+});
