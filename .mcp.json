@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "dwin-simulator": {
+      "type": "stdio",
+      "command": "/Users/phaedo/.local/bin/dwin-mcp",
+      "args": [],
+      "env": {}
+    }
+  }
+}
