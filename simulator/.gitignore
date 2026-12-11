@@ -1,0 +1,7 @@
+node_modules
+.pio
+web/public/dist
+data
+recordings
+test-results
+playwright-report

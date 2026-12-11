@@ -1,0 +1,22 @@
+{
+  "name": "stc-robot-simulator",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:web": "tsc -p web/tsconfig.json",
+    "typecheck": "tsc -p server/tsconfig.json --noEmit && tsc -p web/tsconfig.json --noEmit",
+    "test": "node --test server/test/*.test.ts",
+    "test:e2e": "npm run build:web && playwright test",
+    "start": "npm run build:web && node server/src/main.ts"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@types/node": "^26.6.12",
+    "@types/ws": "^8.18.2",
+    "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "serialport": "^13.0.0",
+    "ws": "^8.23.2"
+  }
+}

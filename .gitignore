@@ -5,3 +5,4 @@
 .vscode/ipch
 firmware.hex
 .DS_Store
+.claude/worktrees/
