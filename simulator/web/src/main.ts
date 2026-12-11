@@ -1,0 +1,316 @@
+import type { Layout, AxisName } from '../../server/src/core/layout.ts';
+import type { WorldState, ClawName, SensorName, ForceMode } from '../../server/src/core/simulation.ts';
+import { BEAM_Y, defaultViewBox, projectX, projectY } from './geometry.ts';
+
+const NS = 'http://www.w3.org/2000/svg';
+let world: WorldState | undefined;
+let layout: Layout | undefined;
+let ws: WebSocket;
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const el = (tag: string, attrs: Record<string, string> = {}, text?: string) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (text !== undefined) e.textContent = text;
+  return e;
+};
+const sv = (tag: string, attrs: Record<string, string | number> = {}, text?: string) => {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
+  if (text !== undefined) e.textContent = text;
+  return e;
+};
+
+function send(op: Record<string, unknown>) {
+  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'op', op }));
+}
+
+// ---------- 轴卡片 ----------
+const AXIS_LABEL: Record<AxisName, string> = { x: 'X 轴', y1: 'Y1', y2: 'Y2' };
+const AXES: AxisName[] = ['x', 'y1', 'y2'];
+
+function buildCards() {
+  const host = $('cards');
+  for (const a of AXES) {
+    const card = el('div', { class: 'card', 'data-testid': `card-${a}` });
+    const h = el('h3');
+    h.append(el('span', {}, AXIS_LABEL[a]));
+    const vals = el('span');
+    vals.append(el('span', { 'data-testid': 'steps' }), document.createTextNode(' / '), el('span', { 'data-testid': 'mm' }));
+    h.append(vals);
+    card.append(h);
+    const row = el('div', { class: 'row' });
+    for (const d of [-10, -1, 1, 10]) {
+      const b = el('button', {}, `${d > 0 ? '+' : ''}${d}mm`);
+      b.addEventListener('click', () => world && send({ kind: 'manualMove', axis: a, mm: world.axes[a].mm + d }));
+      row.append(b);
+    }
+    card.append(row);
+    const slider = el('input', { type: 'range', step: '1', 'aria-label': `${AXIS_LABEL[a]}位置` }) as HTMLInputElement;
+    slider.dataset.axis = a;
+    slider.addEventListener('input', () => send({ kind: 'manualMove', axis: a, mm: Number(slider.value) }));
+    card.append(slider);
+    host.append(card);
+  }
+}
+
+function updateCards() {
+  if (!world || !layout) return;
+  for (const a of AXES) {
+    const card = document.querySelector(`[data-testid=card-${a}]`)!;
+    card.querySelector('[data-testid=steps]')!.textContent = `${world.axes[a].steps} 步`;
+    card.querySelector('[data-testid=mm]')!.textContent = `${world.axes[a].mm.toFixed(1)} mm`;
+    const s = card.querySelector('input[type=range]') as HTMLInputElement;
+    s.min = String(layout.axes[a].minMm);
+    s.max = String(layout.axes[a].maxMm);
+    s.value = String(world.axes[a].mm);
+  }
+}
+
+// ---------- 正视图 ----------
+const view = document.getElementById('view') as unknown as SVGSVGElement;
+let vb: [number, number, number, number] = [0, 0, 1, 1];
+let baseVb = vb;
+let drawnLayout = '';
+let gantry: SVGGElement, y1rod: SVGRectElement, y2rod: SVGRectElement, claw1: SVGRectElement, claw2: SVGRectElement;
+
+const setVb = () => view.setAttribute('viewBox', vb.map((n) => +n.toFixed(2)).join(' '));
+
+function drawScene() {
+  if (!layout) return;
+  const L = layout;
+  view.replaceChildren();
+  const floorY = projectY(L.axes.y1.maxMm) + 40;
+  const fg = '#7a8594';
+  view.append(
+    sv('rect', { x: projectX(L, L.limits.xLeft) - 20, y: BEAM_Y - 24, width: L.beamLength, height: 24, fill: '#9aa5b4', 'data-testid': 'beam' }),
+    sv('line', { x1: -40, x2: L.beamLength + 40, y1: floorY, y2: floorY, stroke: fg, 'stroke-width': 3 }),
+  );
+  const stations: [string, number, string][] = [
+    ['取料位', L.stations.pickup, '0'],
+    ['加工位', L.stations.process, String(L.stations.process)],
+    ['成品位', L.stations.finish, String(L.stations.finish)],
+  ];
+  for (const [name, wx, mm] of stations) {
+    const x = projectX(L, wx);
+    view.append(
+      sv('line', { x1: x, x2: x, y1: BEAM_Y, y2: floorY, stroke: fg, 'stroke-dasharray': '6 8', 'stroke-width': 2 }),
+      sv('text', { x, y: floorY + 30, 'text-anchor': 'middle', 'font-size': 26, fill: 'currentColor' }, `${name} ${mm}`),
+    );
+    // 转子（默认摆放在取料位；后续工单由核心给出转子位置）
+    const rx = x - L.rotor.length / 2;
+    const ry = (name === '加工位' ? projectY(L.drops.process) + 100 : floorY - L.rotor.diameter - 4);
+    view.append(sv('rect', { x: rx, y: ry, width: L.rotor.length, height: L.rotor.diameter, rx: 6, fill: '#d98a2b', opacity: name === '取料位' ? 1 : 0.0, 'data-testid': `rotor-${name}` }));
+  }
+  // 加工设备示意（按比例的占位外形）
+  view.append(sv('rect', { x: projectX(L, L.stations.process) - 120, y: floorY - 260, width: 240, height: 260, fill: 'none', stroke: fg, 'stroke-width': 3, 'stroke-dasharray': '2 6' }));
+  const wx = projectX(L, L.waitX);
+  view.append(sv('text', { x: wx, y: BEAM_Y - 34, 'text-anchor': 'middle', 'font-size': 24, fill: 'currentColor' }, `等待位 X=${L.waitX}`));
+
+  gantry = sv('g', { 'data-testid': 'gantry' }) as SVGGElement;
+  y1rod = sv('rect', { width: 14, fill: '#2f6fbd', 'data-testid': 'y1' }) as SVGRectElement;
+  y2rod = sv('rect', { width: 14, fill: '#2f6fbd', 'data-testid': 'y2' }) as SVGRectElement;
+  claw1 = sv('rect', { width: 70, height: 20, fill: '#c62828', 'data-testid': 'claw-right' }) as SVGRectElement;
+  claw2 = sv('rect', { width: 70, height: 20, fill: '#c62828', 'data-testid': 'claw-left' }) as SVGRectElement;
+  gantry.append(
+    sv('rect', { x: -40 - L.y1y2Spacing, y: BEAM_Y - 24, width: L.y1y2Spacing + 80, height: 24, fill: '#2f6fbd' }),
+    y1rod, y2rod, claw1, claw2,
+  );
+  view.append(gantry);
+  baseVb = defaultViewBox(L);
+  if (vb[2] === 1) vb = [...baseVb];
+  setVb();
+}
+
+function updateScene() {
+  if (!world || !layout) return;
+  // 机械手本体：Y1 在 X，Y2 在 X+间距（世界坐标），以 Y1 位置为锚点平移整个龙门架
+  const x1 = projectX(layout, world.axes.x.mm);
+  gantry.setAttribute('transform', `translate(${x1} 0)`);
+  const put = (rod: SVGRectElement, claw: SVGRectElement, worldOffset: number, y: number, gripped: boolean) => {
+    const cx = -worldOffset; // 相对 Y1 的 SVG 偏移（向左为负）
+    rod.setAttribute('x', String(cx - 7));
+    rod.setAttribute('y', String(BEAM_Y));
+    rod.setAttribute('height', String(Math.max(y, 0)));
+    claw.setAttribute('x', String(cx - 35));
+    claw.setAttribute('y', String(BEAM_Y + y));
+    claw.setAttribute('fill', gripped ? '#c62828' : '#2e7d32');
+  };
+  put(y1rod, claw1, 0, world.axes.y1.mm, world.claws.right);
+  put(y2rod, claw2, layout.y1y2Spacing, world.axes.y2.mm, world.claws.left);
+}
+
+// 缩放与平移
+function zoom(f: number, cx = vb[0] + vb[2] / 2, cy = vb[1] + vb[3] / 2) {
+  const w = Math.min(Math.max(vb[2] * f, baseVb[2] / 8), baseVb[2] * 1.5);
+  const h = w * (baseVb[3] / baseVb[2]);
+  vb = [cx - (cx - vb[0]) * (w / vb[2]), cy - (cy - vb[1]) * (h / vb[3]), w, h];
+  setVb();
+}
+function setupViewGestures() {
+  $('zoomIn').addEventListener('click', () => zoom(0.8));
+  $('zoomOut').addEventListener('click', () => zoom(1.25));
+  $('zoomReset').addEventListener('click', () => { vb = [...baseVb]; setVb(); });
+  const pts = new Map<number, { x: number; y: number }>();
+  let pinch = 0;
+  const toSvg = (px: number, py: number) => {
+    const r = view.getBoundingClientRect();
+    const s = Math.max(vb[2] / r.width, vb[3] / r.height); // preserveAspectRatio meet
+    return { s, x: vb[0] + (px - r.left) * s, y: vb[1] + (py - r.top) * s };
+  };
+  view.addEventListener('pointerdown', (e) => { view.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); pinch = 0; });
+  view.addEventListener('pointermove', (e) => {
+    const prev = pts.get(e.pointerId);
+    if (!prev) return;
+    if (pts.size === 1) {
+      const { s } = toSvg(0, 0);
+      vb = [vb[0] - (e.clientX - prev.x) * s, vb[1] - (e.clientY - prev.y) * s, vb[2], vb[3]];
+      setVb();
+    }
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 2) {
+      const [p, q] = [...pts.values()] as [{ x: number; y: number }, { x: number; y: number }];
+      const d = Math.hypot(p.x - q.x, p.y - q.y);
+      if (pinch) { const c = toSvg((p.x + q.x) / 2, (p.y + q.y) / 2); zoom(pinch / d, c.x, c.y); }
+      pinch = d;
+    }
+  });
+  const up = (e: PointerEvent) => { pts.delete(e.pointerId); pinch = 0; };
+  view.addEventListener('pointerup', up);
+  view.addEventListener('pointercancel', up);
+  view.addEventListener('wheel', (e) => { e.preventDefault(); const c = toSvg(e.clientX, e.clientY); zoom(e.deltaY < 0 ? 0.9 : 1.1, c.x, c.y); }, { passive: false });
+}
+
+// ---------- 标签页 ----------
+const TABS = ['IO', '曲线', '日志', '现场布局', '离线'];
+let tab = 'IO';
+
+function buildTabs() {
+  const nav = $('tabs');
+  nav.setAttribute('role', 'tablist');
+  for (const t of TABS) {
+    const b = el('button', { role: 'tab', 'aria-selected': String(t === tab) }, t);
+    b.addEventListener('click', () => { tab = t; for (const x of nav.children) x.setAttribute('aria-selected', String(x.textContent === t)); renderTab(true); });
+    nav.append(b);
+  }
+}
+
+const CLAWS: [ClawName, string][] = [['right', '右爪'], ['left', '左爪']];
+const SENSORS: [SensorName, string][] = [['rightDetect', '右检测'], ['leftDetect', '左检测'], ['finishSensor', '成品位传感器']];
+const MODES: [ForceMode, string][] = [['auto', '自动'], ['on', '强制 ON'], ['off', '强制 OFF']];
+
+function renderTab(rebuild: boolean) {
+  const body = $('tabBody');
+  if (tab === 'IO') {
+    if (rebuild || !body.querySelector('[data-io]')) {
+      body.replaceChildren();
+      const box = el('div', { 'data-io': '1' });
+      const g = el('div', { class: 'grid2' });
+      for (const [c, label] of CLAWS) {
+        const b = el('button', { 'data-claw': c, 'aria-pressed': 'false' }, label);
+        b.addEventListener('click', () => world && send({ kind: 'setClaw', claw: c, grip: !world.claws[c] }));
+        g.append(b);
+      }
+      box.append(g, el('h4', {}, '传感器（强制）'));
+      for (const [s, label] of SENSORS) {
+        const row = el('div', { class: 'card' });
+        row.append(el('div', {}, label));
+        const r = el('div', { class: 'row' });
+        for (const [m, mlabel] of MODES) {
+          const b = el('button', { 'data-sensor': s, 'data-mode': m }, mlabel);
+          b.addEventListener('click', () => send({ kind: 'forceSensor', sensor: s, mode: m }));
+          r.append(b);
+        }
+        row.append(r);
+        box.append(row);
+      }
+      body.append(box);
+    }
+    if (world) {
+      for (const [c, label] of CLAWS) {
+        const b = body.querySelector(`[data-claw=${c}]`)!;
+        b.setAttribute('aria-pressed', String(world.claws[c]));
+        b.classList.toggle('on', world.claws[c]);
+        b.textContent = `${label}：${world.claws[c] ? '抓取' : '释放'}`;
+        b.setAttribute('aria-label', label);
+      }
+      for (const b of body.querySelectorAll('[data-sensor]')) {
+        const on = world.forced[(b as HTMLElement).dataset.sensor as SensorName] === (b as HTMLElement).dataset.mode;
+        b.classList.toggle('on', on);
+      }
+    }
+  } else if (tab === '现场布局') {
+    if (rebuild || !body.querySelector('[data-layout]')) renderLayoutForm(body);
+  } else if (rebuild) {
+    body.replaceChildren(el('p', { class: 'hint' }, `${tab}：后续工单实现。`));
+  }
+}
+
+// ---------- 现场布局 ----------
+const FIELDS: [string, string][] = [
+  ['beamLength', '横梁长度 mm'], ['y1y2Spacing', 'Y1-Y2 间距 mm'],
+  ['stations.pickup', '取料位 mm'], ['stations.process', '加工位 mm'], ['stations.finish', '成品位 mm'],
+  ['waitX', '等待位 X mm'], ['limits.xRight', 'X 右限位 mm'], ['limits.xLeft', 'X 左限位 mm'],
+  ['drops.end', '两端下降 mm'], ['drops.process', '加工位下降 mm'],
+  ['rotor.diameter', '转子直径 mm'], ['rotor.length', '转子长度 mm'],
+  ['laser.offsetRight', '激光偏移 mm'], ['laser.rangeMin', '量程下限 mm'], ['laser.rangeMax', '量程上限 mm'],
+  ['axes.x.stepsPerMm', 'X 步数/mm'], ['axes.x.minMm', 'X 最小行程 mm'], ['axes.x.maxMm', 'X 最大行程 mm'],
+  ['axes.y1.stepsPerMm', 'Y1 步数/mm'], ['axes.y1.minMm', 'Y1 最小行程 mm'], ['axes.y1.maxMm', 'Y1 最大行程 mm'],
+  ['axes.y2.stepsPerMm', 'Y2 步数/mm'], ['axes.y2.minMm', 'Y2 最小行程 mm'], ['axes.y2.maxMm', 'Y2 最大行程 mm'],
+];
+const getPath = (o: any, p: string) => p.split('.').reduce((a, k) => a[k], o);
+const setPath = (o: any, p: string, v: number) => { const ks = p.split('.'); const last = ks.pop()!; ks.reduce((a, k) => a[k], o)[last] = v; };
+
+function renderLayoutForm(body: HTMLElement) {
+  body.replaceChildren();
+  if (!layout) return;
+  const box = el('div', { 'data-layout': '1' });
+  const g = el('div', { class: 'grid2' });
+  for (const [path, label] of FIELDS) {
+    const f = el('label', { class: 'field' });
+    const inp = el('input', { type: 'number', step: 'any', 'aria-label': label, 'data-path': path }) as HTMLInputElement;
+    inp.value = String(getPath(layout, path));
+    f.append(el('span', {}, label), inp);
+    g.append(f);
+  }
+  const msg = el('div', { class: 'err', role: 'alert', 'data-testid': 'layout-msg' });
+  const save = el('button', {}, '保存布局');
+  save.addEventListener('click', () => {
+    const next = structuredClone(layout!);
+    for (const inp of g.querySelectorAll('input')) setPath(next, inp.dataset.path!, Number(inp.value));
+    msg.textContent = '';
+    send({ kind: 'setLayout', layout: next });
+  });
+  box.append(g, el('p', { class: 'hint' }, '现场布局独立于固件参数，保存在服务端，所有设备共享。'), save, msg);
+  body.append(box);
+}
+
+// ---------- 连接 ----------
+function connect() {
+  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  ws.onopen = () => { $('conn').textContent = '已连接'; $('conn').classList.remove('bad'); };
+  ws.onclose = () => { $('conn').textContent = '已断开，重连中…'; $('conn').classList.add('bad'); setTimeout(connect, 1000); };
+  ws.onmessage = (e) => {
+    const m = JSON.parse(String(e.data));
+    if (m.type === 'error') {
+      const t = document.querySelector('[data-testid=layout-msg]');
+      if (t) t.textContent = m.error;
+      return;
+    }
+    const layoutChanged = JSON.stringify(m.layout) !== drawnLayout;
+    world = m.world;
+    layout = m.layout;
+    if (layoutChanged) {
+      drawnLayout = JSON.stringify(m.layout);
+      drawScene();
+    }
+    updateCards();
+    updateScene();
+    renderTab(layoutChanged && tab === '现场布局');
+  };
+}
+
+buildCards();
+buildTabs();
+setupViewGestures();
+renderTab(true);
+connect();

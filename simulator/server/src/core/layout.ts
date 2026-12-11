@@ -1,0 +1,70 @@
+// 现场布局：独立于固件参数的几何与行程设置。单位 mm；X 向左为正、原点在取料位；Y 向下为正、0 在顶部。
+export type AxisName = 'x' | 'y1' | 'y2';
+
+export interface AxisConfig {
+  stepsPerMm: number;
+  minMm: number;
+  maxMm: number;
+}
+
+export interface Layout {
+  beamLength: number;
+  y1y2Spacing: number; // Y2 在 Y1 左侧（世界 X 更大）的距离
+  /** 世界 X 坐标（相对取料位，向左为正）上的工位 */
+  stations: { pickup: number; process: number; finish: number };
+  /** X 轴等待位（机械手 X 坐标，非世界坐标） */
+  waitX: number;
+  limits: { xRight: number; xLeft: number }; // 限位触发位置（X 坐标 mm）
+  drops: { end: number; process: number }; // 下降深度 mm
+  rotor: { diameter: number; length: number };
+  laser: { offsetRight: number; rangeMin: number; rangeMax: number };
+  axes: Record<AxisName, AxisConfig>;
+}
+
+export function defaultLayout(): Layout {
+  return {
+    beamLength: 1285,
+    y1y2Spacing: 320,
+    stations: { pickup: 0, process: 500, finish: 760 + 320 },
+    waitX: 180,
+    limits: { xRight: -30, xLeft: 1100 },
+    drops: { end: 50, process: 400 },
+    rotor: { diameter: 40, length: 150 },
+    laser: { offsetRight: 30, rangeMin: 20, rangeMax: 100 },
+    axes: {
+      x: { stepsPerMm: 20, minMm: -30, maxMm: 1100 },
+      y1: { stepsPerMm: 20, minMm: 0, maxMm: 400 },
+      y2: { stepsPerMm: 20, minMm: 0, maxMm: 400 },
+    },
+  };
+}
+
+/** 返回错误说明列表；空数组表示合法。 */
+export function validateLayout(l: unknown): string[] {
+  const errs: string[] = [];
+  const num = (v: unknown, name: string, positive = false) => {
+    if (typeof v !== 'number' || !Number.isFinite(v) || (positive && v <= 0)) errs.push(`${name} 必须是${positive ? '正' : ''}数`);
+  };
+  if (typeof l !== 'object' || l === null) return ['布局必须是对象'];
+  const o = l as Layout;
+  num(o.beamLength, 'beamLength', true);
+  num(o.y1y2Spacing, 'y1y2Spacing', true);
+  num(o.waitX, 'waitX');
+  for (const k of ['pickup', 'process', 'finish'] as const) num(o.stations?.[k], `stations.${k}`);
+  num(o.limits?.xRight, 'limits.xRight');
+  num(o.limits?.xLeft, 'limits.xLeft');
+  num(o.drops?.end, 'drops.end', true);
+  num(o.drops?.process, 'drops.process', true);
+  num(o.rotor?.diameter, 'rotor.diameter', true);
+  num(o.rotor?.length, 'rotor.length', true);
+  num(o.laser?.offsetRight, 'laser.offsetRight');
+  num(o.laser?.rangeMin, 'laser.rangeMin');
+  num(o.laser?.rangeMax, 'laser.rangeMax');
+  for (const a of ['x', 'y1', 'y2'] as const) {
+    num(o.axes?.[a]?.stepsPerMm, `axes.${a}.stepsPerMm`, true);
+    num(o.axes?.[a]?.minMm, `axes.${a}.minMm`);
+    num(o.axes?.[a]?.maxMm, `axes.${a}.maxMm`);
+    if (o.axes?.[a] && o.axes[a].minMm >= o.axes[a].maxMm) errs.push(`axes.${a} 的最小行程必须小于最大行程`);
+  }
+  return errs;
+}

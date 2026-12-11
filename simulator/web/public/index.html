@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>机械手模拟器</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="stepbar">
+  <div id="step" data-testid="step">手动模式</div>
+  <div id="conn" data-testid="conn">连接中…</div>
+</header>
+<main>
+  <section id="viewPane">
+    <div id="viewTools">
+      <button id="zoomIn" aria-label="放大">＋</button>
+      <button id="zoomOut" aria-label="缩小">－</button>
+      <button id="zoomReset" aria-label="复位视图">复位</button>
+    </div>
+    <svg id="view" data-testid="view" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="机械手正视图"></svg>
+  </section>
+  <section id="panel">
+    <div id="cards"></div>
+    <nav id="tabs"></nav>
+    <div id="tabBody"></div>
+  </section>
+</main>
+<script type="module" src="dist/web/src/main.js"></script>
+</body>
+</html>

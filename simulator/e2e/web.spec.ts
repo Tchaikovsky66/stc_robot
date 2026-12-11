@@ -1,0 +1,89 @@
+import { test, expect, type Page } from '@playwright/test';
+
+const card = (p: Page, axis: string) => p.getByTestId(`card-${axis}`);
+
+test('手动移动 X：轴卡片显示步数与 mm，正视图机械手跟着动', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByTestId('conn')).toHaveText('已连接');
+  const before = await page.getByTestId('gantry').getAttribute('transform');
+  await card(page, 'x').getByRole('button', { name: '+10mm' }).click();
+  await expect(card(page, 'x').getByTestId('mm')).toHaveText('10.0 mm');
+  await expect(card(page, 'x').getByTestId('steps')).toHaveText('200 步');
+  expect(await page.getByTestId('gantry').getAttribute('transform')).not.toBe(before);
+});
+
+test('两台设备共享：A 点击爪，B 立刻看到', async ({ browser }) => {
+  const a = await (await browser.newContext()).newPage();
+  const b = await (await browser.newContext()).newPage();
+  await a.goto('/'); await b.goto('/');
+  await expect(b.getByTestId('conn')).toHaveText('已连接');
+  await card(a, 'y1').getByRole('button', { name: '+10mm' }).click();
+  await expect(card(b, 'y1').getByTestId('mm')).toHaveText('10.0 mm');
+  await a.getByRole('tab', { name: 'IO' }).click();
+  await b.getByRole('tab', { name: 'IO' }).click();
+  await a.getByRole('button', { name: '右爪' }).click();
+  await expect(b.getByRole('button', { name: '右爪' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('现场布局可编辑并保存，刷新后保留', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('tab', { name: '现场布局' }).click();
+  const len = page.getByLabel('转子长度 mm');
+  await expect(len).toHaveValue('150');
+  await len.fill('180');
+  await page.getByRole('button', { name: '保存布局' }).click();
+  await page.reload();
+  await page.getByRole('tab', { name: '现场布局' }).click();
+  await expect(page.getByLabel('转子长度 mm')).toHaveValue('180');
+});
+
+test.describe('手机竖屏', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  test('无横向滚动，可点区域不小于 48px', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByTestId('conn')).toHaveText('已连接');
+    for (const tab of ['IO', '曲线', '日志', '现场布局', '离线']) {
+      await page.getByRole('tab', { name: tab }).click();
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      expect(overflow, `${tab} 标签页横向溢出`).toBeLessThanOrEqual(0);
+      const small = await page.evaluate(() =>
+        [...document.querySelectorAll('button, input, [role=tab]')]
+          .filter((e) => (e as HTMLElement).offsetParent !== null)
+          .map((e) => { const r = e.getBoundingClientRect(); return { n: e.getAttribute('aria-label') ?? e.textContent ?? e.id, w: r.width, h: r.height }; })
+          .filter((r) => r.w < 47.5 || r.h < 47.5));
+      expect(small, `${tab} 标签页存在小于 48px 的控件`).toEqual([]);
+    }
+  });
+});
+
+test.describe('横屏', () => {
+  test.use({ viewport: { width: 900, height: 420 } });
+  test('正视图在左、面板在右', async ({ page }) => {
+    await page.goto('/');
+    const v = await page.getByTestId('view').boundingBox();
+    const p = await page.locator('#panel').boundingBox();
+    expect(v!.x + v!.width).toBeLessThanOrEqual(p!.x + 1);
+  });
+});
+
+test('正视图支持缩放', async ({ page }) => {
+  await page.goto('/');
+  const vb = () => page.getByTestId('view').getAttribute('viewBox');
+  const before = await vb();
+  await page.getByRole('button', { name: '放大' }).click();
+  expect(await vb()).not.toBe(before);
+  await page.getByRole('button', { name: '复位视图' }).click();
+  expect(await vb()).toBe(before);
+});
+
+test('正视图支持拖动平移', async ({ page }) => {
+  await page.goto('/');
+  const vb = () => page.getByTestId('view').getAttribute('viewBox');
+  const before = await vb();
+  const box = (await page.getByTestId('view').boundingBox())!;
+  await page.mouse.move(box.x + 100, box.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 180, box.y + 130, { steps: 4 });
+  await page.mouse.up();
+  expect(await vb()).not.toBe(before);
+});

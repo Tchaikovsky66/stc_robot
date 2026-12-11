@@ -1,0 +1,34 @@
+:root { --bg:#f4f5f7; --fg:#1b1f24; --card:#fff; --line:#c9ced6; --accent:#0b6bcb; --warn:#c62828; }
+@media (prefers-color-scheme: dark) { :root { --bg:#14171b; --fg:#e8eaed; --card:#1e2227; --line:#3a4048; --accent:#5aa9ff; } }
+* { box-sizing: border-box; }
+html, body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.4 system-ui, sans-serif; overflow-x:hidden; max-width:100vw; }
+button, input, select { font:inherit; color:inherit; min-height:48px; min-width:48px; border:1px solid var(--line); border-radius:8px; background:var(--card); padding:0 12px; }
+button { cursor:pointer; touch-action:manipulation; }
+button.on, button[aria-selected="true"] { background:var(--accent); color:#fff; border-color:var(--accent); }
+input[type=number] { width:100%; min-width:0; }
+#stepbar { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 16px; background:var(--card); border-bottom:1px solid var(--line); }
+#step { font-size:1.4rem; font-weight:700; }
+#conn.bad { color:var(--warn); }
+main { display:block; }
+#viewPane { position:relative; background:var(--card); border-bottom:1px solid var(--line); }
+#view { display:block; width:100%; height:42vh; touch-action:none; }
+#viewTools { position:absolute; top:8px; right:8px; display:flex; gap:6px; z-index:1; }
+#panel { padding:8px 16px 24px; }
+#cards { display:grid; gap:8px; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:8px 12px; }
+.card h3 { margin:0 0 4px; display:flex; justify-content:space-between; font-size:1rem; }
+.card .row { display:flex; gap:6px; margin-top:6px; }
+.card .row > * { flex:1; }
+.card input[type=range] { width:100%; min-height:48px; padding:0; }
+#tabs { display:flex; gap:6px; margin:12px 0 8px; overflow-x:auto; }
+#tabs button { flex:0 0 auto; }
+.grid2 { display:grid; grid-template-columns: 1fr 1fr; gap:8px; }
+.field { display:flex; flex-direction:column; font-size:.85rem; }
+.err { color:var(--warn); }
+.hint { opacity:.7; }
+@media (orientation: landscape) and (min-width: 700px) {
+  main { display:grid; grid-template-columns: 1fr 420px; height:calc(100vh - 64px); }
+  #viewPane { border-bottom:0; border-right:1px solid var(--line); }
+  #view { height:100%; }
+  #panel { overflow-y:auto; }
+}
