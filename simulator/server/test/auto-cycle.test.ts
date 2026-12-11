@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createSimulation, type Simulation } from '../src/core/simulation.ts';
 import { defaultLayout, type Layout } from '../src/core/layout.ts';
-import { OUTPUTS } from '../src/core/io.ts';
+import { outputBit, type OutputName } from '../src/core/io.ts';
 import { createFirmware, Stall, type SyntheticFirmware } from './support/synthetic-firmware.ts';
 
 type Where = string;
@@ -121,10 +121,10 @@ test('等待位激光照不到取料位：触发条件是 等待位X - 激光偏
   const sim = createSimulation(l);
   sim.apply({ t: 0, kind: 'preset', name: 'pickupLoaded' });
   sim.apply({ t: 1, kind: 'manualMove', axis: 'x', mm: l.waitX });
-  assert.equal((sim.outputs() >> OUTPUTS.findIndex((o) => o.name === 'rightDetect')) & 1, 1, '右检测在等待位看不到取料位转子（1 = 未触发）');
+  assert.equal((sim.outputs() >> outputBit('rightDetect')) & 1, 1, '右检测在等待位看不到取料位转子（1 = 未触发）');
   // 条件反过来：等待位离取料位足够近（光斑落入转子范围）就能看到
   sim.apply({ t: 2, kind: 'manualMove', axis: 'x', mm: l.laser.offsetRight + l.rotor.length / 2 - 5 });
-  assert.equal((sim.outputs() >> OUTPUTS.findIndex((o) => o.name === 'rightDetect')) & 1, 0);
+  assert.equal((sim.outputs() >> outputBit('rightDetect')) & 1, 0);
 });
 
 test('等待来料卡住：加工设备有转子时后门不放行，右检测又照不到取料位，整个循环停在 20 页', () => {
@@ -147,7 +147,7 @@ test('强制来料后继续：三路握手拉低 100ms 触发固件后门，循�
 
 test('首圈后门：空闲且空的加工设备输出 P2.0/P2.1/P2.2 = 0/0/0，等待来料不等右检测直接放行', () => {
   const sim = createSimulation(defaultLayout());
-  const hs = () => ['machineHasRotor', 'machineFault', 'machineHome'].map((n) => (sim.outputs() >> OUTPUTS.findIndex((o) => o.name === n)) & 1);
+  const hs = () => ['machineHasRotor', 'machineFault', 'machineHome'].map((n) => (sim.outputs() >> outputBit(n as OutputName)) & 1);
   assert.deepEqual(hs(), [0, 0, 0]);
   // 取料位没有转子：固件一进 20 页就放行，端面检测什么也扫不到，右爪空夹
   const r = runCycles(defaultLayout(), 1);

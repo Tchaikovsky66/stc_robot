@@ -3,7 +3,7 @@
 // 即“等信号”的行为与固件一致。它不是固件的移植，只复刻 IO 时序与运动顺序；速度曲线忽略（匀速）。
 // 单位沿用固件：0.1 mm 一个单位，一个单位 = 2 个桥接步。语句旁的行号对应固件源文件。
 import { encode } from '../../src/core/protocol.ts';
-import { INPUTS, outputBit, type InputName, type OutputName } from '../../src/core/io.ts';
+import { INPUTS, inputBit, outputBit, type InputName, type OutputName } from '../../src/core/io.ts';
 import type { Simulation, SimInput } from '../../src/core/simulation.ts';
 
 type DistributiveOmitT<T> = T extends unknown ? Omit<T, 't'> & { t?: number } : never;
@@ -69,7 +69,7 @@ export function createFirmware(sim: Simulation, opts: FirmwareOptions = {}) {
   };
   const tick = () => apply({ kind: 'tick' });
   const out = (name: OutputName) => (sim.outputs() >> outputBit(name)) & 1;
-  const bit = (name: InputName) => 1 << INPUTS.findIndex((i) => i.name === name);
+  const bit = (name: InputName) => 1 << inputBit(name);
   const tUs = () => Math.round(now * 1000);
   const sendSnapshot = () => apply({ kind: 'upstream', bytes: encode({ type: 'snapshot', tUs: tUs(), ...steps, inputs: pins, outputs: 0xfff }) });
   const writePin = (pin: InputName, level: 0 | 1) => {

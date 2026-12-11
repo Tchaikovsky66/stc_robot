@@ -5,7 +5,7 @@ import { createRotorStore, laserReading, rotorGeometry, clawWorldX, type ClawNam
 import { createMotionTracker, type MotionView } from './motion.ts';
 import { createMachine, type MachineView } from './machine.ts';
 import { createScreenListener, type ScreenState } from './screen.ts';
-import { INPUTS, OUTPUTS, SAFE_OUTPUTS, outputBit, type InputName } from './io.ts';
+import { INPUTS, OUTPUTS, SAFE_OUTPUTS, inputBit, outputBit, type InputName } from './io.ts';
 
 export type { ClawName, RotorState, StationName } from './rotors.ts';
 export type Preset = 'empty' | 'pickupLoaded' | 'finishOccupied' | 'pickupAndFinish';
@@ -263,21 +263,21 @@ export function createSimulation(initial: Layout): Simulation {
     const changed = bits ^ lastBridgeBits;
     lastBridgeBits = bits;
     for (const [name, c] of [['clawRight', 'right'], ['clawLeft', 'left']] as const) {
-      const i = INPUTS.findIndex((x) => x.name === name);
+      const i = inputBit(name);
       if ((changed >> i) & 1) setClawState(c, ((bits >> i) & 1) === 1);
     }
   };
   // 握手脉冲：单片机引脚空闲为 1，20ms 低脉冲；在 1 -> 0 的下降沿触发（边沿事件或快照里看到都算）
-  const HANDSHAKE_IDLE = (1 << INPUTS.findIndex((i) => i.name === 'machineEstop')) | (1 << INPUTS.findIndex((i) => i.name === 'machineStart'));
+  const HANDSHAKE_IDLE = (1 << inputBit('machineEstop')) | (1 << inputBit('machineStart'));
   let lastHandshake = HANDSHAKE_IDLE;
   const syncHandshake = (bits: number) => {
     const fell = lastHandshake & ~bits & HANDSHAKE_IDLE;
     lastHandshake = bits & HANDSHAKE_IDLE;
-    if (fell & (1 << INPUTS.findIndex((i) => i.name === 'machineEstop'))) {
+    if (fell & (1 << inputBit('machineEstop'))) {
       machine.estop();
       log('加工设备收到急停：中止并回原位');
     }
-    if (fell & (1 << INPUTS.findIndex((i) => i.name === 'machineStart'))) {
+    if (fell & (1 << inputBit('machineStart'))) {
       if (machine.start(t, layout.machine.processMs)) log(`加工设备收到启动：开始加工 ${layout.machine.processMs}ms`);
       else log('加工设备忽略启动信号：正在加工或处于异常');
     }

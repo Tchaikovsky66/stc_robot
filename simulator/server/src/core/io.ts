@@ -32,3 +32,5 @@ export const outputBit = (n: OutputName) => OUTPUTS.findIndex((o) => o.name === 
 
 /** 加工设备三路握手输出（P2.0/P2.1/P2.2）的位掩码；虚拟加工设备空闲且无转子时按固件原生极性全为 0 */
 export const MACHINE_OUTPUT_MASK = (['machineHasRotor', 'machineFault', 'machineHome'] as const).reduce((m, n) => m | (1 << outputBit(n)), 0);
+
+export const inputBit = (n: InputName) => INPUTS.findIndex((i) => i.name === n);

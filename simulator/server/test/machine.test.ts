@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createSimulation, FORCE_INCOMING_MS, type Simulation } from '../src/core/simulation.ts';
 import { defaultLayout, validateLayout, withDefaults, type Layout } from '../src/core/layout.ts';
 import { encode } from '../src/core/protocol.ts';
-import { INPUTS, outputBit, type InputName, type OutputName } from '../src/core/io.ts';
+import { inputBit, outputBit, type InputName, type OutputName } from '../src/core/io.ts';
 
 const level = (sim: Simulation, n: OutputName) => (sim.outputs() >> outputBit(n)) & 1;
 const hand = (sim: Simulation) => (['machineHasRotor', 'machineFault', 'machineHome'] as const).map((n) => level(sim, n));
@@ -12,7 +12,7 @@ const IDLE = 0b1100; // 握手信号空闲 = 1，爪释放
 
 /** 模拟单片机发一个 20ms 低脉冲：t 时拉低，t+20 拉高（桥接板边沿事件） */
 function pulse(sim: Simulation, name: InputName, t: number) {
-  const bit = 1 << INPUTS.findIndex((i) => i.name === name);
+  const bit = 1 << inputBit(name);
   sim.apply({ t, kind: 'upstream', bytes: encode({ type: 'edge', tUs: t * 1000, inputs: IDLE & ~bit, changed: bit }) });
   sim.apply({ t: t + 20, kind: 'upstream', bytes: encode({ type: 'edge', tUs: (t + 20) * 1000, inputs: IDLE, changed: bit }) });
 }

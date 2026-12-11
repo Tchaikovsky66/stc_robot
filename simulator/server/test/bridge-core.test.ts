@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import { createSimulation, type Simulation } from '../src/core/simulation.ts';
 import { defaultLayout, type Layout } from '../src/core/layout.ts';
 import { encode } from '../src/core/protocol.ts';
-import { MACHINE_OUTPUT_MASK, OUTPUTS, SAFE_OUTPUTS, type OutputName } from '../src/core/io.ts';
+import { MACHINE_OUTPUT_MASK, OUTPUTS, SAFE_OUTPUTS, outputBit, type OutputName } from '../src/core/io.ts';
 
-const bit = (n: OutputName) => OUTPUTS.findIndex((o) => o.name === n);
+const bit = outputBit;
 const level = (sim: Simulation, n: OutputName) => (sim.outputs() >> bit(n)) & 1;
 // 限位类信号的触发列表；加工设备握手三路由虚拟加工设备另行驱动（空闲时 0），不在这里统计
 const active = (sim: Simulation) => OUTPUTS.filter((o, i) => ((MACHINE_OUTPUT_MASK >> i) & 1) === 0 && ((sim.outputs() >> i) & 1) === 0).map((o) => o.name);
