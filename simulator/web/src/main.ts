@@ -1,5 +1,6 @@
 import type { Layout, AxisName } from '../../server/src/core/layout.ts';
 import type { WorldState, ClawName, SensorName, ForceMode } from '../../server/src/core/simulation.ts';
+import { renderCurves } from './curves.ts';
 import { BEAM_Y, defaultViewBox, projectX, projectY } from './geometry.ts';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -271,6 +272,8 @@ function renderTab(rebuild: boolean) {
       body.querySelector('[data-testid=flow-status]')!.textContent =
         `定时放料：${f.feederIntervalMs === null ? '关' : f.feederIntervalMs + ' ms'}；成品取走：${f.takeAwayDelayMs === null ? '手动' : f.takeAwayDelayMs + ' ms 后'}；转子 ${world.rotors.length} 个`;
     }
+  } else if (tab === '曲线') {
+    renderCurves(body, world?.motion, rebuild);
   } else if (tab === '现场布局') {
     if (rebuild || !body.querySelector('[data-layout]')) renderLayoutForm(body);
   } else if (rebuild) {
