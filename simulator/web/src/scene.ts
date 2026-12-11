@@ -1,12 +1,12 @@
-import { BEAM_Y, defaultViewBox, projectX, projectY } from './geometry.ts';
+import { BEAM_Y, MACHINE_BELOW_FLOOR, defaultViewBox, floorY as floorOf, projectX, projectY } from './geometry.ts';
 import { $, app, sv } from './common.ts';
-import { MACHINE_STATE } from './tab-machine.ts';
+import { drawMachine, type MachineView } from './machine-view.ts';
 
 // ---------- 正视图 ----------
 const view = document.getElementById('view') as unknown as SVGSVGElement;
 let vb: [number, number, number, number] = [0, 0, 1, 1];
 let baseVb = vb;
-let accidentLayer: SVGGElement, antiText: SVGTextElement, machineText: SVGTextElement;
+let accidentLayer: SVGGElement, antiText: SVGTextElement, machine: MachineView;
 let rotorLayer: SVGGElement, upstreamIcon: SVGGElement, downstreamIcon: SVGGElement;
 let gantry: SVGGElement, y1rod: SVGRectElement, y2rod: SVGRectElement, claw1: SVGRectElement, claw2: SVGRectElement;
 
@@ -16,7 +16,7 @@ export function drawScene() {
   if (!app.layout) return;
   const L = app.layout;
   view.replaceChildren();
-  const floorY = projectY(L.axes.y1.maxMm) + 40;
+  const floorY = floorOf(L);
   const fg = '#7a8594';
   view.append(
     sv('rect', { x: projectX(L, L.limits.xLeft) - 20, y: BEAM_Y - 24, width: L.beamLength, height: 24, fill: '#9aa5b4', 'data-testid': 'beam' }),
@@ -29,15 +29,15 @@ export function drawScene() {
   ];
   for (const [name, wx, mm] of stations) {
     const x = projectX(L, wx);
+    // 加工位标签放到加工设备机身下方，其余贴着地线
+    const ly = name === '加工位' ? floorY + MACHINE_BELOW_FLOOR + 36 : floorY + 30;
     view.append(
       sv('line', { x1: x, x2: x, y1: BEAM_Y, y2: floorY, stroke: fg, 'stroke-dasharray': '6 8', 'stroke-width': 2 }),
-      sv('text', { x, y: floorY + 30, 'text-anchor': 'middle', 'font-size': 26, fill: 'currentColor' }, `${name} ${mm}`),
+      sv('text', { x, y: ly, 'text-anchor': 'middle', 'font-size': 26, fill: 'currentColor' }, `${name} ${mm}`),
     );
   }
-  // 加工设备示意（按比例的占位外形）
-  view.append(sv('rect', { x: projectX(L, L.stations.process) - 120, y: floorY - 260, width: 240, height: 260, fill: 'none', stroke: fg, 'stroke-width': 3, 'stroke-dasharray': '2 6' }));
-  machineText = sv('text', { x: projectX(L, L.stations.process), y: floorY - 270, 'text-anchor': 'middle', 'font-size': 26, fill: 'currentColor', 'data-testid': 'machine-label' }) as SVGTextElement;
-  view.append(machineText);
+  machine = drawMachine(L, floorY);
+  view.append(machine.root);
   const wx = projectX(L, L.waitX);
   view.append(sv('text', { x: wx, y: BEAM_Y - 34, 'text-anchor': 'middle', 'font-size': 24, fill: 'currentColor' }, `等待位 X=${L.waitX}`));
 
@@ -89,9 +89,7 @@ export function updateScene() {
       sv('path', { d: 'M-14 -14 L14 14 M14 -14 L-14 14', stroke: '#d62828', 'stroke-width': 5 }));
     return g;
   }));
-  const mv = app.world.machine;
-  machineText.textContent = `加工设备：${MACHINE_STATE[mv.state] ?? mv.state}${mv.state === 'processing' ? ` 剩余 ${(mv.remainingMs / 1000).toFixed(1)}s` : ''}`;
-  machineText.setAttribute('fill', mv.state === 'fault' ? '#d62828' : 'currentColor');
+  machine.update(app.world.machine);
   antiText.textContent = `防撞 ${app.world.antiCollision ? '已触发' : '正常'} X≥${L.antiCollisionX}`;
   antiText.setAttribute('fill', app.world.antiCollision ? '#d62828' : 'currentColor');
   const act = (g: SVGGElement, at: number | null) => g.setAttribute('opacity', at !== null && app.serverT - at < FLOW_MS && app.serverT >= at ? '1' : '0.35');

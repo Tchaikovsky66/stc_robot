@@ -196,3 +196,33 @@ test('IO 面板：大号指示灯按各信号极性显示有效/无效；12 路�
   await page.locator('[data-sensor=antiCollision][data-mode=auto]').click();
   await expect(row('antiCollision')).toHaveAttribute('data-level', '1');
 });
+
+// 直接向服务端发一条操作（模拟单片机启动信号之外的状态恢复，用来摆出"加工中"）
+const sendOp = (page: Page, op: Record<string, unknown>) => page.evaluate((o) => new Promise<void>((res) => {
+  const ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.onopen = () => { ws.send(JSON.stringify({ type: 'op', op: o })); setTimeout(() => { ws.close(); res(); }, 100); };
+}), op);
+
+test('正视图加工设备（外圆精车机，状态优先）：按状态着色，大字状态、剩余时间进度条、原位可上下料', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByTestId('conn')).toHaveText('已连接');
+  const machine = page.getByTestId('machine');
+  await expect(machine).toHaveAttribute('data-state', 'idle');
+  await expect(page.getByTestId('machine-label')).toContainText('空闲');
+  await expect(page.getByTestId('machine-home')).toContainText('可上下料');
+  await expect(page.getByTestId('machine-progress')).toHaveAttribute('data-progress', '0');
+
+  await sendOp(page, { kind: 'setMachine', machine: { state: 'processing', home: false, remainingMs: 60_000 } });
+  await expect(machine).toHaveAttribute('data-state', 'processing');
+  await expect(page.getByTestId('machine-label')).toContainText('加工中');
+  await expect(page.getByTestId('machine-detail')).toContainText('剩余');
+  await expect(page.getByTestId('machine-home')).not.toContainText('可上下料');
+  const p = Number(await page.getByTestId('machine-progress').getAttribute('data-progress'));
+  expect(p).toBeGreaterThanOrEqual(0);
+  expect(p).toBeLessThan(1);
+
+  await sendOp(page, { kind: 'setMachine', machine: { state: 'done', home: true, remainingMs: 0 } });
+  await expect(machine).toHaveAttribute('data-state', 'done');
+  await expect(page.getByTestId('machine-progress')).toHaveAttribute('data-progress', '1');
+  await sendOp(page, { kind: 'setMachine', machine: { state: 'idle', home: true, remainingMs: 0 } }); // 复位
+});

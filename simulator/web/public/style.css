@@ -50,3 +50,6 @@ button.big { width:100%; min-height:72px; font-size:1.4rem; font-weight:700; bac
 .machine-state { font-size:1.2rem; font-weight:700; }
 .log-row { padding:6px 0; border-bottom:1px solid var(--line); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
 .log-accident { color:#d62828; font-weight:600; }
+.machine-alarm text[data-testid=machine-label] { animation: machine-blink .8s steps(2) infinite; }
+@keyframes machine-blink { 50% { opacity:.25 } }
+@media (prefers-reduced-motion: reduce) { .machine-alarm text[data-testid=machine-label] { animation:none; } }
