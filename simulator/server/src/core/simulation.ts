@@ -3,6 +3,7 @@ import { type AxisName, type Layout, validateLayout } from './layout.ts';
 import { createDecoder, type BridgeMessage } from './protocol.ts';
 import { createRotorStore, laserReading, rotorGeometry, clawWorldX, type ClawName, type RotorState, type StationName } from './rotors.ts';
 import { createMotionTracker, type MotionView } from './motion.ts';
+import { createScreenListener, type ScreenState } from './screen.ts';
 import { INPUTS, OUTPUTS, SAFE_OUTPUTS, outputBit, type InputName } from './io.ts';
 
 export type { ClawName, RotorState, StationName } from './rotors.ts';
@@ -64,6 +65,7 @@ export interface WorldState {
   claws: Record<ClawName, boolean>;
   forced: Record<SensorName, ForceMode>;
   bridge: BridgeState;
+  screen: ScreenState;
   io: IoEntry[];
   motion: MotionView;
 }
@@ -131,6 +133,7 @@ export function createSimulation(initial: Layout): Simulation {
 
   const motion = createMotionTracker({ stepsPerMm: (a) => layout.axes[a].stepsPerMm });
   const decoder = createDecoder();
+  const screen = createScreenListener();
   const bridge: BridgeState = { link: false, lastSnapshotT: null, snapshots: 0, crcErrors: 0, droppedBytes: 0, screenBytes: 0, edges: [] };
   let inputs: number | null = null;
   let usLast: number | null = null;
@@ -165,6 +168,7 @@ export function createSimulation(initial: Layout): Simulation {
       }
       case 'screen':
         bridge.screenBytes += m.data.length;
+        screen.push(m.data, t);
         break;
       case 'setOutputs':
         break; // 下行消息，上行流里不应出现
@@ -276,7 +280,7 @@ export function createSimulation(initial: Layout): Simulation {
       return {
         rotors: rotorStates(), events: events.map((e) => ({ ...e })), flow: { ...flow },
         t, axes: { x: axis('x'), y1: axis('y1'), y2: axis('y2') }, claws: { ...claws }, forced: { ...forced },
-        bridge: { ...bridge, edges: bridge.edges.map((e) => ({ ...e })) }, io, motion: motion.view(),
+        bridge: { ...bridge, edges: bridge.edges.map((e) => ({ ...e })) }, screen: screen.state(), io, motion: motion.view(),
       };
     },
     layout: () => structuredClone(layout),
