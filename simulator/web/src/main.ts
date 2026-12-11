@@ -546,7 +546,7 @@ const FIELDS: [string, string][] = [
   ['waitX', '等待位 X mm'], ['limits.xRight', 'X 右限位 mm'], ['limits.xLeft', 'X 左限位 mm'], ['limits.yTop', 'Y 零位限位 mm'], ['antiCollisionX', '防撞位置 X mm'], ['clawTolerance.align', '爪对中容差 mm'], ['clawTolerance.depth', '爪高度容差 mm'], ['scanClearance', '端面检测高度带 mm'],
   ['drops.end', '两端下降 mm'], ['drops.process', '加工位下降 mm'],
   ['rotor.diameter', '转子直径 mm'], ['rotor.length', '转子长度 mm'],
-  ['laser.offsetRight', '激光偏移 mm'], ['laser.rangeMin', '量程下限 mm'], ['laser.rangeMax', '量程上限 mm'], ['laser.mountAbove', '激光高出爪尖 mm'],
+  ['laser.offsetRight', '激光偏移 mm'], ['laser.rangeMin', '量程下限 mm'], ['laser.rangeMax', '量程上限 mm'], ['laser.mountAbove', '激光高出爪尖 mm'], ['laser.spotDiameter', '光斑直径 mm（0 = 点）'],
   ['axes.x.stepsPerMm', 'X 步数/mm'], ['axes.x.minMm', 'X 最小行程 mm'], ['axes.x.maxMm', 'X 最大行程 mm'],
   ['axes.y1.stepsPerMm', 'Y1 步数/mm'], ['axes.y1.minMm', 'Y1 最小行程 mm'], ['axes.y1.maxMm', 'Y1 最大行程 mm'],
   ['startMm.x', 'X 上电位置 mm'], ['startMm.y1', 'Y1 上电位置 mm'], ['startMm.y2', 'Y2 上电位置 mm'],

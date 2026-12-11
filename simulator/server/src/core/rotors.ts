@@ -85,17 +85,20 @@ export function rotorGeometry(
 
 /**
  * 激光（装在爪上、朝下）在给定光斑世界 X 和爪高度处的读数：转子顶面距离；照不到则 null。
+ * 光斑是以 spotX 为中心、直径 laser.spotDiameter（缺省 0 = 点）的一段：与转子端面范围相交就算照到。
  * 距离 = 转子顶面深度 - 爪深度 + 安装高度；仅工位上的转子参与（被爪抓着的不算），加工设备内的看不到。
+ * 右检测与左检测共用这一个函数，只是光斑位置镜像。
  */
 export function laserReading(
   layout: Layout, rotors: RotorState[], spotX: number, clawY: number,
 ): number | null {
   const half = layout.rotor.length / 2;
   const EPS = 1e-6;
+  const rad = (layout.laser.spotDiameter ?? 0) / 2;
   for (const r of rotors) {
     if (r.place.kind !== 'station' || r.place.station === 'process') continue;
     const d = spotX - r.x;
-    if (d >= -half - EPS && d < half - EPS) {
+    if (d + rad >= -half - EPS && d - rad < half - EPS) {
       const dist = r.topY - clawY + layout.laser.mountAbove;
       return dist >= layout.laser.rangeMin - EPS && dist <= layout.laser.rangeMax + EPS ? dist : null;
     }

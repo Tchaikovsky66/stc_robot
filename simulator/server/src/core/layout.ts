@@ -28,8 +28,11 @@ export interface Layout {
   scanClearance?: number;
   drops: { end: number; process: number }; // 下降深度 mm
   rotor: { diameter: number; length: number };
-  /** offsetRight：激光在右爪右侧的偏移（左检测镜像到左爪左侧）；mountAbove：激光比爪尖高出多少 mm */
-  laser: { offsetRight: number; rangeMin: number; rangeMax: number; mountAbove: number };
+  /**
+   * offsetRight：激光在右爪右侧的偏移（左检测镜像到左爪左侧）；mountAbove：激光比爪尖高出多少 mm；
+   * spotDiameter：光斑直径 mm（缺省 0 = 点），光斑边缘碰到转子端面就算照到
+   */
+  laser: { offsetRight: number; rangeMin: number; rangeMax: number; mountAbove: number; spotDiameter?: number };
   axes: Record<AxisName, AxisConfig>;
   /** 桥接板上电（步数清零）时各轴的实际位置 mm；步数 0 对应此位置 */
   startMm: Record<AxisName, number>;
@@ -56,7 +59,7 @@ export function defaultLayout(): Layout {
     scanClearance: 5,
     drops: { end: 50, process: 400 },
     rotor: { diameter: 40, length: 150 },
-    laser: { offsetRight: 30, rangeMin: 20, rangeMax: 100, mountAbove: 30 },
+    laser: { offsetRight: 30, rangeMin: 20, rangeMax: 100, mountAbove: 30, spotDiameter: 0 },
     axes: {
       x: { stepsPerMm: 20, minMm: -40, maxMm: 1100 },
       y1: { stepsPerMm: 20, minMm: -10, maxMm: 400 },
@@ -97,6 +100,7 @@ export function validateLayout(l: unknown): string[] {
   num(o.laser?.rangeMin, 'laser.rangeMin');
   num(o.laser?.rangeMax, 'laser.rangeMax');
   num(o.laser?.mountAbove, 'laser.mountAbove');
+  if (o.laser?.spotDiameter !== undefined && (typeof o.laser.spotDiameter !== 'number' || !Number.isFinite(o.laser.spotDiameter) || o.laser.spotDiameter < 0)) errs.push('laser.spotDiameter 必须是非负数');
   if (o.machine !== undefined) {
     num(o.machine.processMs, 'machine.processMs', true);
     for (const k of ['hasRotorActiveLevel', 'faultActiveLevel'] as const)
@@ -117,5 +121,5 @@ export function withDefaults(l: Layout): Layout {
   const d = defaultLayout();
   const c = structuredClone(l);
   // 旧布局没有 yTop：沿用当时的行为（零位限位在 0）
-  return { ...c, limits: { ...c.limits, yTop: l.limits?.yTop ?? 0 }, antiCollisionX: l.antiCollisionX ?? d.antiCollisionX, clawTolerance: l.clawTolerance ?? d.clawTolerance, scanClearance: l.scanClearance ?? d.scanClearance, machine: { ...d.machine, ...l.machine } };
+  return { ...c, limits: { ...c.limits, yTop: l.limits?.yTop ?? 0 }, antiCollisionX: l.antiCollisionX ?? d.antiCollisionX, clawTolerance: l.clawTolerance ?? d.clawTolerance, scanClearance: l.scanClearance ?? d.scanClearance, laser: { ...c.laser, spotDiameter: l.laser?.spotDiameter ?? 0 }, machine: { ...d.machine, ...l.machine } };
 }
