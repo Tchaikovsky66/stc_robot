@@ -1,0 +1,53 @@
+/* 桥接板电平转换课程：所有 lesson 与 reference 共用 */
+:root{
+  --bg:#fbfaf6; --fg:#22302e; --muted:#5d6b68; --rule:#d9d5c8; --panel:#ffffff;
+  --accent:#00665a; --hi:#b3261e; --ok:#1f7a3a; --wire3:#1d6fd1; --wire5:#c2410c;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#161a19; --fg:#e4e8e6; --muted:#9aa7a3; --rule:#33403d; --panel:#1f2523;
+    --accent:#5ec4b2; --hi:#ff8a80; --ok:#7bd38f; --wire3:#7fb2ff; --wire5:#ffa36b;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#161a19; --fg:#e4e8e6; --muted:#9aa7a3; --rule:#33403d; --panel:#1f2523;
+  --accent:#5ec4b2; --hi:#ff8a80; --ok:#7bd38f; --wire3:#7fb2ff; --wire5:#ffa36b;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.75 "Songti SC","Noto Serif SC",Georgia,serif}
+main{max-width:46rem;margin:0 auto;padding:2.5rem 16px 5rem}
+h1{font-size:1.9rem;line-height:1.3;margin:0 0 .3rem;font-weight:600}
+h2{font-size:1.25rem;margin:2.6rem 0 .6rem;font-weight:600;border-bottom:1px solid var(--rule);padding-bottom:.2rem}
+.sub{color:var(--muted);margin:0 0 1.5rem}
+a{color:var(--accent)}
+code,.mono{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:.88em}
+.num{font-variant-numeric:tabular-nums}
+.callout{background:var(--panel);border-left:3px solid var(--accent);padding:.8rem 1rem;margin:1.2rem 0}
+.callout.warn{border-left-color:var(--hi)}
+.src{font-size:.85em;color:var(--muted)}
+figure{margin:1.5rem 0}
+figure svg{width:100%;height:auto;display:block}
+figcaption{font-size:.85em;color:var(--muted);margin-top:.3rem}
+table{border-collapse:collapse;width:100%;margin:1rem 0;font-size:.95em}
+th,td{padding:.4rem .5rem;text-align:left;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600}
+details{background:var(--panel);padding:.6rem 1rem;margin:1rem 0;border-left:3px solid var(--rule)}
+summary{cursor:pointer;color:var(--accent)}
+.tw{overflow-x:auto}
+input[type=range]{width:100%}
+nav.links{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--rule);font-size:.95em}
+nav.links a{margin-right:1.2rem}
+.ask{margin-top:2rem;color:var(--muted);font-size:.95em}
+/* svg 文字与线条跟随主题 */
+svg text{fill:var(--fg);font-family:system-ui,sans-serif}
+svg .muted{fill:var(--muted)}
+svg .box{fill:var(--panel);stroke:var(--fg);stroke-width:1.2}
+svg .w3{stroke:var(--wire3);stroke-width:2.2;fill:none}
+svg .w5{stroke:var(--wire5);stroke-width:2.2;fill:none}
+svg .thin{stroke:var(--muted);stroke-width:1;fill:none}
+@media print{
+  body{background:#fff;color:#000;font-size:11pt}
+  main{max-width:none;padding:0}
+  nav.links,.ask,.quiz button{display:none}
+  details{border:none;padding:0}
+}
