@@ -1,6 +1,7 @@
 // 模拟核心（Seam 1）：纯逻辑，不依赖串口、网络、系统时钟。时间只来自输入里的 t（毫秒）。
 import { type AxisName, type Layout, validateLayout } from './layout.ts';
 import { createDecoder, type BridgeMessage } from './protocol.ts';
+import { createMotionTracker, type MotionView } from './motion.ts';
 import { INPUTS, OUTPUTS, SAFE_OUTPUTS, outputBit, type InputName } from './io.ts';
 
 export type ClawName = 'right' | 'left';
@@ -40,6 +41,7 @@ export interface WorldState {
   forced: Record<SensorName, ForceMode>;
   bridge: BridgeState;
   io: IoEntry[];
+  motion: MotionView;
 }
 
 export interface Simulation {
@@ -64,6 +66,7 @@ export function createSimulation(initial: Layout): Simulation {
     return Math.min(Math.max(s, stepsOf(axis, c.minMm)), stepsOf(axis, c.maxMm));
   };
 
+  const motion = createMotionTracker({ stepsPerMm: (a) => layout.axes[a].stepsPerMm });
   const decoder = createDecoder();
   const bridge: BridgeState = { link: false, lastSnapshotT: null, snapshots: 0, crcErrors: 0, droppedBytes: 0, screenBytes: 0, edges: [] };
   let inputs: number | null = null;
@@ -82,7 +85,7 @@ export function createSimulation(initial: Layout): Simulation {
       case 'snapshot':
         steps.x = m.x; steps.y1 = m.y1; steps.y2 = m.y2;
         inputs = m.inputs;
-        unwrapUs(m.tUs);
+        motion.push(unwrapUs(m.tUs) / 1000, { x: m.x, y1: m.y1, y2: m.y2 });
         bridge.snapshots++;
         bridge.lastSnapshotT = t;
         break;
@@ -172,7 +175,7 @@ export function createSimulation(initial: Layout): Simulation {
       ];
       return {
         t, axes: { x: axis('x'), y1: axis('y1'), y2: axis('y2') }, claws: { ...claws }, forced: { ...forced },
-        bridge: { ...bridge, edges: bridge.edges.map((e) => ({ ...e })) }, io,
+        bridge: { ...bridge, edges: bridge.edges.map((e) => ({ ...e })) }, io, motion: motion.view(),
       };
     },
     layout: () => structuredClone(layout),
