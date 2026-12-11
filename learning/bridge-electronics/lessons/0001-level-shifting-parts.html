@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>电阻、电容和两颗芯片</title>
+<link rel="stylesheet" href="../assets/lesson.css">
+</head>
+<body>
+<main>
+<h1>电阻、电容和两颗芯片</h1>
+<p class="sub">第 1 课 · 桥接板电平转换。读完这一课，你能说出桥接板上每个小元件防的是哪种事故，并且会用数据手册上的数字验算 1kΩ 够不够安全。</p>
+
+<h2>1 · 先分清两个方向</h2>
+<p>单片机测试板用 5V 电平，ESP32 用 3.3V 电平，两边之间的信号要换电压。桥接板上有两个方向，用的是两颗不同的芯片：</p>
+
+<figure>
+<svg viewBox="0 0 720 300" role="img" aria-label="两个方向的信号通路">
+  <!-- 方向一：回送 -->
+  <text x="10" y="22" font-size="14" font-weight="600">回送：ESP32 → 单片机（12 路，比如“右检测”）</text>
+  <rect class="box" x="10" y="45" width="120" height="60" rx="4"/>
+  <text x="70" y="72" font-size="13" text-anchor="middle">ESP32</text>
+  <text x="70" y="92" font-size="12" text-anchor="middle" class="muted">GPIO22</text>
+  <line class="w3" x1="130" y1="75" x2="215" y2="75"/>
+  <text x="172" y="68" font-size="11" text-anchor="middle" class="muted">3.3V</text>
+  <rect class="box" x="215" y="40" width="150" height="70" rx="4"/>
+  <text x="290" y="68" font-size="13" text-anchor="middle">74HCT245</text>
+  <text x="290" y="88" font-size="11" text-anchor="middle" class="muted">A → B，VCC = 5V</text>
+  <line class="w5" x1="365" y1="75" x2="420" y2="75"/>
+  <rect x="420" y="66" width="60" height="18" fill="none" stroke="var(--wire5)" stroke-width="2"/>
+  <text x="450" y="61" font-size="11" text-anchor="middle">1kΩ</text>
+  <line class="w5" x1="480" y1="75" x2="580" y2="75"/>
+  <text x="530" y="68" font-size="11" text-anchor="middle" class="muted">5V</text>
+  <rect class="box" x="580" y="45" width="130" height="60" rx="4"/>
+  <text x="645" y="72" font-size="13" text-anchor="middle">单片机</text>
+  <text x="645" y="92" font-size="12" text-anchor="middle" class="muted">P3.3</text>
+  <!-- OE 上拉 -->
+  <line class="thin" x1="290" y1="110" x2="290" y2="140"/>
+  <text x="298" y="128" font-size="11">/OE</text>
+  <line class="w3" x1="70" y1="105" x2="70" y2="140"/>
+  <line class="w3" x1="70" y1="140" x2="290" y2="140"/>
+  <text x="80" y="132" font-size="11" class="muted">GPIO17</text>
+  <line class="thin" x1="200" y1="140" x2="200" y2="150"/>
+  <rect x="192" y="150" width="16" height="30" fill="none" stroke="var(--wire3)" stroke-width="2"/>
+  <text x="214" y="170" font-size="11">10kΩ → 3.3V</text>
+
+  <!-- 方向二：采集 -->
+  <text x="10" y="215" font-size="14" font-weight="600">采集：单片机 → ESP32（11 路，比如 X 轴 PUL）</text>
+  <rect class="box" x="580" y="230" width="130" height="60" rx="4"/>
+  <text x="645" y="257" font-size="13" text-anchor="middle">单片机</text>
+  <text x="645" y="277" font-size="12" text-anchor="middle" class="muted">P0.1</text>
+  <line class="w5" x1="580" y1="260" x2="440" y2="260"/>
+  <text x="510" y="253" font-size="11" text-anchor="middle" class="muted">5V</text>
+  <rect class="box" x="290" y="225" width="150" height="70" rx="4"/>
+  <text x="365" y="253" font-size="13" text-anchor="middle">TXS0108E</text>
+  <text x="365" y="273" font-size="11" text-anchor="middle" class="muted">B(5V) → A(3.3V)</text>
+  <line class="w3" x1="290" y1="260" x2="130" y2="260"/>
+  <text x="210" y="253" font-size="11" text-anchor="middle" class="muted">3.3V</text>
+  <rect class="box" x="10" y="230" width="120" height="60" rx="4"/>
+  <text x="70" y="257" font-size="13" text-anchor="middle">ESP32</text>
+  <text x="70" y="277" font-size="12" text-anchor="middle" class="muted">GPIO34</text>
+</svg>
+<figcaption>蓝线是 3.3V 一侧，橙线是 5V 一侧。引脚以 <a href="../../../simulator/docs/bridge-wiring-checklist.md">接线清单</a> 第 1 节为准。</figcaption>
+</figure>
+
+<p>你问的 1kΩ 电阻只出现在<b>回送</b>方向上。电容则两颗芯片都要放。下面先讲回送方向，再讲 TXS0108E。</p>
+
+<h2>2 · 74HCT245：一排“传话员”</h2>
+<p>74HCT245 有 8 个通道，每个通道做一件事：A 脚上看到高电平，就在 B 脚上用<b>自己的电源</b>输出高电平；A 脚看到低电平，B 脚就输出低电平。我们把它接成 5V 供电，所以 B 侧输出的高电平是 5V。ESP32 只需要“告诉”它高还是低。</p>
+<p>3.3V 能不能算“高”？数据手册第 6.3 节规定，VCC 在 4.5–5.5V 时，输入只要高于 <b>2V</b> 就算高电平，低于 <b>0.8V</b> 就算低电平。3.3V 比 2V 高出一截，所以 ESP32 直接推它不成问题。型号里的 <b>T</b>（HC<b>T</b>）就是这个意思：输入门槛按 TTL 定得很低。普通 74HC245 在 5V 下的高电平门槛要高得多，3.3V 不保证能被认出来，所以这里一定不能用 HC 版。</p>
+<p>它还有两个控制脚。数据手册第 8.4 节的功能表是这样的：</p>
+<div class="tw"><table>
+<tr><th>/OE</th><th>DIR</th><th>结果</th><th>我们的接法</th></tr>
+<tr><td>低</td><td>高</td><td>A → B 传输</td><td>正常工作时，DIR 固定接高</td></tr>
+<tr><td>高</td><td>任意</td><td>隔离：输出端断开（高阻）</td><td>ESP32 启动期间</td></tr>
+</table></div>
+<p><b>为什么 /OE 要一个 10kΩ 上拉到 3.3V？</b>ESP32 刚上电、复位、烧录的时候，固件还没跑起来，GPIO17 处于悬空状态。上拉电阻让 /OE 在这段时间默认为高，245 就把 12 路输出全部断开。单片机那一侧的输入脚有自己的上拉，读到的是 1，也就是大多数信号的“未触发”电平。例外是 P2.0（有无转子）和 P2.1（异常）：它们默认高有效，读到 1 反而等于“触发”。所以 ESP32 启动的这段时间里，单片机会看到“加工设备异常”。接线清单 1.3 节原来写的是“读到 1（未触发）”，对这两路不成立，现已更正，并写明了修复前的使用注意。等固件把 12 路都设成安全电平之后，才把 GPIO17 拉低、接通输出。要接 3.3V 而不是 5V，是因为这个电阻另一头连着 ESP32 的引脚，5V 会灌进 ESP32。</p>
+
+<h2>3 · 1kΩ 串联电阻：防“两个人同时说话”</h2>
+<p>一根线上同时只能有一个“说话的人”（驱动者）。如果 245 输出 5V，而另一头的单片机引脚也在输出、而且输出的是 0V，两个晶体管就会隔着导线直接对冲，电流只受芯片内部那点电阻限制。这种情况叫<b>总线冲突</b>（bus contention）。</p>
+<p>在我们的项目里，这不是假想：</p>
+<ul>
+<li>固件把 P3.7 配成了推挽输出（清单 1.2 表“防撞传感器”一行），所以这一路现在先不接。以后谁接错一根线、或者改了固件的端口模式，就会正好遇上这种对冲。</li>
+<li>5V 如果取自 USB，单片机板却没上电，245 的 5V 输出会经过单片机引脚内部的保护二极管往单片机的电源轨“倒灌”。</li>
+</ul>
+<p>串一个 1kΩ，最坏情况下电流就被限制在 5V ÷ 1kΩ = 5mA 以内。拖动下面的滑块，看看电阻取多大时会超出数据手册的限值：</p>
+
+<div class="callout" id="calc">
+  <label for="r">串联电阻：<b><span id="rv" class="num">1000</span> Ω</b></label>
+  <input id="r" type="range" min="0" max="5000" step="50" value="1000">
+  <div class="tw"><table class="num">
+    <tr><td>一路对冲时的最大电流（5V ÷ R）</td><td id="i1"></td></tr>
+    <tr><td>一片 245 的 8 路同时对冲</td><td id="i8"></td></tr>
+  </table></div>
+  <p id="verdict" style="margin:.4rem 0 0"></p>
+  <p class="src">限值来自 SN74HCT245 数据手册第 6.1 节：每个输出脚持续电流不超过 ±35mA，整片 VCC/GND 合计不超过 ±70mA。第 8.3 节标注的正常驱动能力是 ±6mA。这个估算忽略了芯片内阻，所以算出来的电流偏大，结论偏保守。</p>
+</div>
+
+<p>电阻也不是越大越好。单片机输入脚一般带弱上拉，245 输出低电平时要隔着电阻把这股上拉压下去。电阻太大，低电平就会被抬高，可能抬到单片机分不清的区间。1kΩ 在“限流”和“还能压得住”之间取了个中间值。上电后按清单第 3 节用万用表实测：输出低电平时应 &lt; 0.4V。</p>
+
+<h2>4 · 0.1µF 电容：芯片脚边的小水箱</h2>
+<p>数字芯片的输出每翻转一次，都要在几纳秒内从电源抽一小口大电流。面包板上的杜邦线又细又长，电感大，电源来不及补，芯片的 VCC 就会瞬间往下掉一下，可能造成误翻转，或者把噪声传给别的元件。在 VCC 脚旁边放一颗 0.1µF 电容（另一脚接 GND），就近给芯片供这一口电流。</p>
+<p>SN74HCT245 数据手册第 10 节的原话是：每个 VCC 脚都要有旁路电容，单电源器件推荐 0.1µF，并且“越靠近电源脚越好”。TXS0108E 数据手册第 8.2 节的典型电路也在 VCCA、VCCB 上各画了一颗 0.1µF。</p>
+<p>所以要放 4–6 颗：两片 245 各一颗；每块 TXS0108E 模块的 VCCA、VCCB 各一颗。模块板上如果已经焊了小贴片电容，就不用再加。到货后看一下 VCCA、VCCB 引脚旁边有没有。</p>
+
+<h2>5 · TXS0108E：不用方向脚的转换器</h2>
+<p>TXS0108E 不需要告诉它数据往哪边走。数据手册第 7.3.1 节描述的结构是这样的：</p>
+<ul>
+<li>A、B 两侧之间是一个 <b>N 沟道导通管</b>，导通电阻约 300–500Ω。哪一侧被外部拉低，另一侧也跟着被拉低。</li>
+<li>每个 A 脚有上拉到 VCCA（3.3V），每个 B 脚有上拉到 VCCB（5V）。输出高时，上拉约 4kΩ；输出低时，上拉约 40kΩ（第 7.3.5 节）。所以没人拉低时，两边各自停在自己的高电平：A 侧 3.3V，B 侧 5V。电平转换就是这样完成的。</li>
+<li>单靠上拉，边沿会很慢。每一侧都有一个<b>单稳加速电路</b>（one-shot），检测到另一侧的边沿就猛推约 30ns，把边沿加快（第 7.3.3 节）。</li>
+</ul>
+<p>代价是它的直流驱动能力只有<b>几百微安</b>（第 7.3.2 节），全靠内部上拉撑着。所以它适合“单片机推、ESP32 只听”这种场合，但不能用来驱动单片机的输入脚、灯或外加的上下拉电阻。这也是回送方向要换用 74HCT245 的原因：245 的输出是实打实的推挽，能驱动，还能用 /OE 整体断开。</p>
+<p>接法上记住两条：VCCA 接 3.3V（ESP32 侧），VCCB 接 5V（单片机侧），手册要求 VCCA ≤ VCCB；OE 拉低时所有通道变为高阻，所以清单里写的是 OE 接 3.3V，常开。</p>
+
+<div class="callout warn">
+<b>查资料时发现的一个漏洞。</b>两片 245 共 16 路，我们只用 12 路，第二片空着 4 路。SN74HCT245 数据手册第 11.1 节明确要求：<b>未使用的输入不能悬空</b>，要接 GND 或 VCC（也可以经 10kΩ 接）。输入悬空的 CMOS 门会在高低电平之间乱跳，白白耗电，还会产生噪声。接线时把第二片多出来的 4 个 A 脚直接接 GND。这一条原来接线清单里漏了，现在已补进 1.3 节和第 2 节检查项。
+</div>
+
+<h2>6 · 自测：不要往上翻</h2>
+<p>先凭记忆回答，答错了再回去对应小节找依据。这种“费点劲回想”的练习，记得最牢。</p>
+
+<div class="quiz" data-answer="1" data-explain="/OE 被 10kΩ 拉高，245 处于隔离状态，输出高阻；单片机靠自己的上拉读到 1。">
+<p class="q">1. ESP32 正在上电启动，GPIO17 还没被固件控制。此时 12 路回送是什么状态？</p>
+<button data-why="输出低需要 /OE 为低，此时它被上拉成高。">全部输出低电平，单片机读到 0</button>
+<button>全部断开为高阻，单片机读到 1</button>
+<button data-why="245 被隔离时根本不输出，高电平也不输出。">全部输出高电平，单片机读到 1</button>
+</div>
+
+<div class="quiz" data-answer="0" data-explain="74HCT245 的高电平输入门槛只有 2V（第 6.3 节），3.3V 足够。普通 HC 版在 5V 下门槛高得多。">
+<p class="q">2. 为什么回送方向必须用 74HCT245，而不是 74HC245？</p>
+<button>HCT 的输入门槛低，3.3V 能认作高</button>
+<button data-why="两者输出都是 5V 推挽，区别在输入门槛。">HCT 的输出更强，能推更远的导线</button>
+<button data-why="两者都有 /OE 隔离功能。">只有 HCT 有 /OE，能在启动时隔离</button>
+</div>
+
+<div class="quiz" data-answer="2" data-explain="5V ÷ 1kΩ = 5mA，8 路合计 40mA，都低于 35mA/脚、70mA/片的上限。">
+<p class="q">3. 一片 245 的 8 路都和单片机对冲、各串 1kΩ，整片最多流过多少电流？</p>
+<button data-why="这是单路的电流，题目问的是 8 路合计。">约 5mA，没有超过每脚的上限</button>
+<button data-why="8 × 5mA 是多少？再和 70mA 比一比。">约 80mA，已经超过整片的上限</button>
+<button>约 40mA，没有超过整片的上限</button>
+</div>
+
+<div class="quiz" data-answer="1" data-explain="导通管加两侧上拉，谁拉低就跟谁，没人拉低就各自停在本侧高电平；单稳电路只负责加快边沿。">
+<p class="q">4. TXS0108E 没有方向脚，靠什么把 5V 信号变成 3.3V？</p>
+<button data-why="它内部没有处理器，靠的是电路结构。">内部有逻辑电路判断方向，再切换</button>
+<button>导通管加两侧上拉，各停在本侧电平</button>
+<button data-why="单稳电路只在边沿推约 30ns，不决定电平。">单稳电路一直推着输出，维持电平</button>
+</div>
+
+<p class="quiz-score" aria-live="polite"></p>
+
+<h2>延伸阅读</h2>
+<p>最值得读的一手资料：<a href="https://www.ti.com/lit/ds/symlink/sn74hct245.pdf">TI SN74HCT245 数据手册</a>。只读第 6.1、6.3、8.4、10、11.1 这五节就够了，加起来不到三页，这一课的数字全出自那里。想深入了解 TXS0108E，再读它<a href="https://www.ti.com/lit/ds/symlink/txs0108e.pdf">数据手册</a>的第 7 章。</p>
+
+<nav class="links">
+<a href="../reference/level-shifting.html">速查表：桥接板电平转换</a>
+<a href="../../../simulator/docs/bridge-wiring-checklist.md">接线与验收清单</a>
+</nav>
+<p class="ask">哪一段没看懂、测验哪题想不通，或者到货后量到的电压和这里说的不一样，直接问我，我们从那里接着讲。</p>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+(function(){
+  var r=document.getElementById('r'), rv=document.getElementById('rv'),
+      i1=document.getElementById('i1'), i8=document.getElementById('i8'), v=document.getElementById('verdict');
+  function fmt(mA){return mA===Infinity?'无上限（只受芯片内阻限制）':mA.toFixed(1)+' mA';}
+  function upd(){
+    var R=Number(r.value); rv.textContent=R;
+    var one=R===0?Infinity:5000/R, eight=one*8;
+    i1.textContent=fmt(one); i8.textContent=fmt(eight);
+    var msg, col;
+    if(one>35||eight>70){msg='✗ 超出绝对最大额定值，芯片可能损坏。';col='var(--hi)';}
+    else if(one>6){msg='△ 没超过绝对最大值，但高于正常驱动能力 6mA，长时间对冲会发热，输出电平也不再可靠。';col='var(--wire5)';}
+    else {msg='✓ 每路都在正常驱动能力（6mA）以内，长时间对冲也安全。';col='var(--ok)';}
+    v.textContent=msg; v.style.color=col;
+  }
+  r.addEventListener('input',upd); upd();
+})();
+</script>
+</body>
+</html>

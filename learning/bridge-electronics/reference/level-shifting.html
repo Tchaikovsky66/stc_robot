@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>桥接板电平转换速查</title>
+<link rel="stylesheet" href="../assets/lesson.css">
+</head>
+<body>
+<main>
+<h1>桥接板电平转换速查</h1>
+<p class="sub">每个元件防哪种事故，关键数字出自哪里。打印出来放在面包板旁边。</p>
+
+<h2>元件 → 作用</h2>
+<div class="tw"><table>
+<tr><th>元件</th><th>位置</th><th>防什么</th><th>依据</th></tr>
+<tr><td>74HCT245 ×2</td><td>ESP32 → 单片机（12 路）</td><td>把 3.3V 信号变成有驱动力的 5V 信号；启动期间整体断开</td><td>HCT245 手册 §6.3、§8.4</td></tr>
+<tr><td>1kΩ ×12</td><td>245 B 侧 → 单片机引脚</td><td>两边都在输出时对冲；单片机断电时的倒灌</td><td>§6.1：35mA/脚，70mA/片</td></tr>
+<tr><td>10kΩ ×1</td><td>245 /OE（GPIO17）→ 3.3V</td><td>ESP32 启动或烧录时，GPIO 乱跳</td><td>§8.4：/OE 高 = 隔离</td></tr>
+<tr><td>0.1µF ×4–6</td><td>每个 VCC 脚旁，另一端接 GND</td><td>翻转时电源瞬间下跌、噪声</td><td>HCT245 §10；TXS §8.2</td></tr>
+<tr><td>TXS0108E ×2</td><td>单片机 → ESP32（11 路）</td><td>5V 进 ESP32</td><td>TXS 手册 §7.3</td></tr>
+</table></div>
+
+<h2>必须记住的数字</h2>
+<div class="tw"><table class="num">
+<tr><th>参数</th><th>数值</th><th>含义</th></tr>
+<tr><td>HCT245 VIH / VIL</td><td>2.0V / 0.8V</td><td>3.3V 能被认作高</td></tr>
+<tr><td>HCT245 VCC</td><td>4.5–5.5V</td><td>接单片机板的 5V</td></tr>
+<tr><td>HCT245 正常驱动</td><td>±6mA</td><td>长时间工作别超过</td></tr>
+<tr><td>HCT245 绝对最大</td><td>±35mA/脚，±70mA/片</td><td>超过会损坏</td></tr>
+<tr><td>1kΩ 对冲电流</td><td>5V ÷ 1kΩ = 5mA</td><td>8 路合计 40mA &lt; 70mA</td></tr>
+<tr><td>TXS 上拉</td><td>输出高时 4kΩ，输出低时 40kΩ</td><td>驱动力只有几百 µA</td></tr>
+<tr><td>TXS 单稳加速</td><td>约 30ns</td><td>只加快边沿，不维持电平</td></tr>
+<tr><td>TXS 电源</td><td>VCCA 1.4–3.6V ≤ VCCB 1.65–5.5V</td><td>A = 3.3V（ESP32），B = 5V</td></tr>
+</table></div>
+
+<h2>接线时别犯的错</h2>
+<ul>
+<li>买 <b>HCT</b>，不要 HC。</li>
+<li>245 的 DIR 接高（A → B）；/OE 上拉到 <b>3.3V</b>，不要拉到 5V。</li>
+<li>第二片 245 空着的 4 个 A 脚<b>接 GND</b>，不能悬空（HCT245 手册 §11.1）。</li>
+<li>TXS0108E 的 OE 接 3.3V；VCCA 接 3.3V、VCCB 接 5V，不要接反。</li>
+<li>TXS0108E 的通道上不要外加上下拉电阻或负载。</li>
+<li>每颗电容尽量贴近芯片的 VCC 脚。</li>
+<li>GPIO 0/2/12/15 不加任何上下拉（ESP32 启动配置脚）。</li>
+<li>ESP32 启动期间 245 断开，单片机读到全 1：P2.0（有无转子）、P2.1（异常）这时显示为“触发”。</li>
+</ul>
+
+<nav class="links">
+<a href="../lessons/0001-level-shifting-parts.html">第 1 课：电阻、电容和两颗芯片</a>
+<a href="https://www.ti.com/lit/ds/symlink/sn74hct245.pdf">SN74HCT245 手册</a>
+<a href="https://www.ti.com/lit/ds/symlink/txs0108e.pdf">TXS0108E 手册</a>
+</nav>
+</main>
+</body>
+</html>
