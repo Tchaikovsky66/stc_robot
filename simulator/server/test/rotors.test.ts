@@ -133,15 +133,7 @@ test('上下游动作时间写入世界状态，供网页做动画', () => {
   assert.equal(sim.world().flow.downstreamAt, 30);
 });
 
-test('强制来料：加工设备三路握手信号同时拉低一小段时间（固件「模拟下一步」后门），之后恢复', () => {
-  const sim = createSimulation(defaultLayout());
-  const three = () => (['machineHasRotor', 'machineFault', 'machineHome'] as const).map((n) => level(sim, n));
-  assert.deepEqual(three(), [1, 1, 1]);
-  sim.apply({ t: 1000, kind: 'forceIncoming' });
-  assert.deepEqual(three(), [0, 0, 0]);
-  sim.apply({ t: 1100, kind: 'tick' });
-  assert.deepEqual(three(), [1, 1, 1]);
-});
+// 强制来料与虚拟加工设备共存的用例见 machine.test.ts
 
 test('转子世界模型：挂在爪上的转子跟随爪位置，且不被激光当成地面转子检测', () => {
   const sim = createSimulation(defaultLayout());

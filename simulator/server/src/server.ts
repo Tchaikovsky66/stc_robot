@@ -71,8 +71,11 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     recorder.append({ t: 0, kind: 'link', up: w.bridge.link });
     for (const a of ['x', 'y1', 'y2'] as const) recorder.append({ t: 0, kind: 'axisSteps', axis: a, steps: w.axes[a].steps });
     for (const c of ['right', 'left'] as const) recorder.append({ t: 0, kind: 'setClaw', claw: c, grip: w.claws[c] });
-    for (const s of ['rightDetect', 'leftDetect', 'finishSensor'] as const)
+    for (const s of Object.keys(w.forced) as (keyof typeof w.forced)[])
       if (w.forced[s] !== 'auto') recorder.append({ t: 0, kind: 'forceSensor', sensor: s, mode: w.forced[s] });
+    // 虚拟加工设备与网页急停：加工中补录剩余时间，回放才能在同一时刻完成/被急停
+    if (w.machine.state !== 'idle') recorder.append({ t: 0, kind: 'setMachine', machine: { state: w.machine.state, home: w.machine.home, remainingMs: w.machine.remainingMs } });
+    if (w.estopPressed) recorder.append({ t: 0, kind: 'setEstop', pressed: true });
     // 供料/取走设置与转子（时间相对录制起点），#6 的定时放料/延时取走才能确定性重现
     if (w.flow.feederIntervalMs !== null) recorder.append({ t: 0, kind: 'setFeeder', intervalMs: w.flow.feederIntervalMs });
     if (w.flow.takeAwayDelayMs !== null) recorder.append({ t: 0, kind: 'setTakeAway', delayMs: w.flow.takeAwayDelayMs });
@@ -148,7 +151,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   timers.push(setInterval(() => {
     applyLive({ t: stamp(), kind: 'tick' });
     const w = sim.world();
-    const sig = JSON.stringify([w.rotors, w.flow]);
+    const sig = JSON.stringify([w.rotors, w.flow, w.machine, w.estopPressed]);
     if (sig === lastFlow) return;
     lastFlow = sig;
     if (link) link.write(encode({ type: 'setOutputs', outputs: sim.outputs() }));

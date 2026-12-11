@@ -42,7 +42,7 @@ test.describe('手机竖屏', () => {
   test('无横向滚动，可点区域不小于 48px', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByTestId('conn')).toHaveText('已连接');
-    for (const tab of ['IO', '事故', '曲线', '日志', '现场布局', '离线']) {
+    for (const tab of ['IO', '加工设备', '事故', '曲线', '日志', '现场布局', '离线']) {
       await page.getByRole('tab', { name: tab }).click();
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       expect(overflow, `${tab} 标签页横向溢出`).toBeLessThanOrEqual(0);
@@ -118,4 +118,43 @@ test('事故：Y1 未回顶部就移动 X，正视图标红定位，事故页列
   await expect(page.getByTestId('anti-status')).toContainText('正常');
   await card(page, 'y1').getByRole('button', { name: '-10mm' }).click(); // 复位，避免影响其他用例
   await card(page, 'x').getByRole('button', { name: '-10mm' }).click();
+});
+
+test('急停按钮拉低单片机急停输入（IO 面板 0），再按复位；加工设备异常可注入并在页面与 IO 显示', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByTestId('conn')).toHaveText('已连接');
+  await page.getByRole('tab', { name: 'IO' }).click();
+  const lvl = (name: string) => page.locator(`[data-io-name=${name}] .io-lvl`);
+  await expect(lvl('estop')).toHaveText('1');
+  const estop = page.getByTestId('estop');
+  expect((await estop.boundingBox())!.height).toBeGreaterThanOrEqual(48);
+  await estop.click();
+  await expect(lvl('estop')).toHaveText('0');
+  await expect(estop).toHaveAttribute('aria-pressed', 'true');
+  await estop.click();
+  await expect(lvl('estop')).toHaveText('1');
+
+  // 空闲且无转子：原生极性下三路握手信号均为 0；注入异常后异常信号变 1（原生有效电平）
+  await expect(lvl('machineHome')).toHaveText('0');
+  await page.getByRole('tab', { name: '加工设备' }).click();
+  await expect(page.getByTestId('machine-state')).toContainText('空闲');
+  await page.getByTestId('machine-inject').click();
+  await expect(page.getByTestId('machine-state')).toContainText('异常');
+  await expect(page.getByTestId('machine-label')).toContainText('异常');
+  await page.getByRole('tab', { name: 'IO' }).click();
+  await expect(lvl('machineFault')).toHaveText('1');
+  await page.getByRole('tab', { name: '加工设备' }).click();
+  await page.getByTestId('machine-clear').click();
+  await expect(page.getByTestId('machine-state')).toContainText('空闲');
+});
+
+test('IO 面板可强制加工设备握手信号：原位置强制 OFF 后电平变 1，回到自动恢复', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('tab', { name: 'IO' }).click();
+  const lvl = page.locator('[data-io-name=machineHome] .io-lvl');
+  await expect(lvl).toHaveText('0');
+  await page.locator('[data-sensor=machineHome][data-mode=off]').click();
+  await expect(lvl).toHaveText('1');
+  await page.locator('[data-sensor=machineHome][data-mode=auto]').click();
+  await expect(lvl).toHaveText('0');
 });

@@ -26,7 +26,16 @@ export interface Layout {
   axes: Record<AxisName, AxisConfig>;
   /** 桥接板上电（步数清零）时各轴的实际位置 mm；步数 0 对应此位置 */
   startMm: Record<AxisName, number>;
+  /**
+   * 虚拟加工设备。processMs：一次加工时长。
+   * hasRotorActiveLevel / faultActiveLevel：P2.0「有无工件」、P2.1「异常」在"有效"时的电平。
+   * 默认 1 / 1 是固件原生极性（position.c:576 `加工设备有无工件 && !加工设备异常` 才走"设备里有转子"分支），
+   * 与"回送信号一律 0 有效"的规格不一致；原位 P2.2 始终是 0 = 在原位。详见 simulator/docs/machine-handshake.md。
+   */
+  machine: { processMs: number; hasRotorActiveLevel: 0 | 1; faultActiveLevel: 0 | 1 };
 }
+
+export const defaultMachineConfig = (): Layout['machine'] => ({ processMs: 5000, hasRotorActiveLevel: 1, faultActiveLevel: 1 });
 
 export function defaultLayout(): Layout {
   return {
@@ -46,6 +55,7 @@ export function defaultLayout(): Layout {
       y2: { stepsPerMm: 20, minMm: 0, maxMm: 400 },
     },
     startMm: { x: 0, y1: 0, y2: 0 },
+    machine: defaultMachineConfig(),
   };
 }
 
@@ -77,6 +87,11 @@ export function validateLayout(l: unknown): string[] {
   num(o.laser?.rangeMin, 'laser.rangeMin');
   num(o.laser?.rangeMax, 'laser.rangeMax');
   num(o.laser?.mountAbove, 'laser.mountAbove');
+  if (o.machine !== undefined) {
+    num(o.machine.processMs, 'machine.processMs', true);
+    for (const k of ['hasRotorActiveLevel', 'faultActiveLevel'] as const)
+      if (o.machine[k] !== 0 && o.machine[k] !== 1) errs.push(`machine.${k} 必须是 0 或 1`);
+  }
   for (const a of ['x', 'y1', 'y2'] as const) {
     num(o.axes?.[a]?.stepsPerMm, `axes.${a}.stepsPerMm`, true);
     num(o.axes?.[a]?.minMm, `axes.${a}.minMm`);
@@ -90,5 +105,5 @@ export function validateLayout(l: unknown): string[] {
 /** 给旧版布局（录制文件、存档）补上后来新增的字段，返回新对象 */
 export function withDefaults(l: Layout): Layout {
   const d = defaultLayout();
-  return { ...structuredClone(l), antiCollisionX: l.antiCollisionX ?? d.antiCollisionX, clawTolerance: l.clawTolerance ?? d.clawTolerance };
+  return { ...structuredClone(l), antiCollisionX: l.antiCollisionX ?? d.antiCollisionX, clawTolerance: l.clawTolerance ?? d.clawTolerance, machine: { ...d.machine, ...l.machine } };
 }

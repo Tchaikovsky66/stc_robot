@@ -42,3 +42,6 @@ main { display:block; }
 button.big { width:100%; min-height:72px; font-size:1.4rem; font-weight:700; background:var(--warn); color:#fff; border-color:var(--warn); }
 #screenvars { font-size:.85rem; color:var(--muted, #888); flex:1; }
 [hidden] { display: none !important; }
+#estop { background:var(--warn); color:#fff; border-color:var(--warn); font-weight:700; min-height:48px; min-width:72px; }
+#estop[aria-pressed="true"] { background:#111; border-color:var(--warn); box-shadow:0 0 0 3px var(--warn); }
+.machine-state { font-size:1.2rem; font-weight:700; }

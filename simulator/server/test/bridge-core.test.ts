@@ -4,11 +4,12 @@ import assert from 'node:assert/strict';
 import { createSimulation, type Simulation } from '../src/core/simulation.ts';
 import { defaultLayout, type Layout } from '../src/core/layout.ts';
 import { encode } from '../src/core/protocol.ts';
-import { OUTPUTS, SAFE_OUTPUTS, type OutputName } from '../src/core/io.ts';
+import { MACHINE_OUTPUT_MASK, OUTPUTS, SAFE_OUTPUTS, type OutputName } from '../src/core/io.ts';
 
 const bit = (n: OutputName) => OUTPUTS.findIndex((o) => o.name === n);
 const level = (sim: Simulation, n: OutputName) => (sim.outputs() >> bit(n)) & 1;
-const active = (sim: Simulation) => OUTPUTS.filter((_, i) => ((sim.outputs() >> i) & 1) === 0).map((o) => o.name);
+// 限位类信号的触发列表；加工设备握手三路由虚拟加工设备另行驱动（空闲时 0），不在这里统计
+const active = (sim: Simulation) => OUTPUTS.filter((o, i) => ((MACHINE_OUTPUT_MASK >> i) & 1) === 0 && ((sim.outputs() >> i) & 1) === 0).map((o) => o.name);
 
 /** 一路合成的上行流：时间 t 与桥接板 µs 同步推进 10ms 一帧 */
 function feeder(sim: Simulation, start = { x: 0, y1: 0, y2: 0 }) {
@@ -38,7 +39,7 @@ function feeder(sim: Simulation, start = { x: 0, y1: 0, y2: 0 }) {
 
 test('上电无数据：四路限位等回送输出全部处于未触发（1）', () => {
   const sim = createSimulation(defaultLayout());
-  assert.equal(sim.outputs(), SAFE_OUTPUTS);
+  assert.equal(sim.outputs(), SAFE_OUTPUTS & ~MACHINE_OUTPUT_MASK); // 虚拟加工设备空闲且无转子：握手三路为 0
 });
 
 test('快照更新三轴有符号累计步数，并按布局换算 mm（含桥接板上电位置）', () => {

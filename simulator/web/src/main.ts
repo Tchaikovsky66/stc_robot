@@ -85,7 +85,7 @@ const view = document.getElementById('view') as unknown as SVGSVGElement;
 let vb: [number, number, number, number] = [0, 0, 1, 1];
 let baseVb = vb;
 let drawnLayout = '';
-let accidentLayer: SVGGElement, antiText: SVGTextElement;
+let accidentLayer: SVGGElement, antiText: SVGTextElement, machineText: SVGTextElement;
 let rotorLayer: SVGGElement, upstreamIcon: SVGGElement, downstreamIcon: SVGGElement;
 let gantry: SVGGElement, y1rod: SVGRectElement, y2rod: SVGRectElement, claw1: SVGRectElement, claw2: SVGRectElement;
 
@@ -115,6 +115,8 @@ function drawScene() {
   }
   // 加工设备示意（按比例的占位外形）
   view.append(sv('rect', { x: projectX(L, L.stations.process) - 120, y: floorY - 260, width: 240, height: 260, fill: 'none', stroke: fg, 'stroke-width': 3, 'stroke-dasharray': '2 6' }));
+  machineText = sv('text', { x: projectX(L, L.stations.process), y: floorY - 270, 'text-anchor': 'middle', 'font-size': 26, fill: 'currentColor', 'data-testid': 'machine-label' }) as SVGTextElement;
+  view.append(machineText);
   const wx = projectX(L, L.waitX);
   view.append(sv('text', { x: wx, y: BEAM_Y - 34, 'text-anchor': 'middle', 'font-size': 24, fill: 'currentColor' }, `等待位 X=${L.waitX}`));
 
@@ -166,6 +168,9 @@ function updateScene() {
       sv('path', { d: 'M-14 -14 L14 14 M14 -14 L-14 14', stroke: '#d62828', 'stroke-width': 5 }));
     return g;
   }));
+  const mv = world.machine;
+  machineText.textContent = `加工设备：${MACHINE_STATE[mv.state] ?? mv.state}${mv.state === 'processing' ? ` 剩余 ${(mv.remainingMs / 1000).toFixed(1)}s` : ''}`;
+  machineText.setAttribute('fill', mv.state === 'fault' ? '#d62828' : 'currentColor');
   antiText.textContent = `防撞 ${world.antiCollision ? '已触发' : '正常'} X≥${L.antiCollisionX}`;
   antiText.setAttribute('fill', world.antiCollision ? '#d62828' : 'currentColor');
   const act = (g: SVGGElement, at: number | null) => g.setAttribute('opacity', at !== null && serverT - at < FLOW_MS && serverT >= at ? '1' : '0.35');
@@ -229,7 +234,7 @@ function setupViewGestures() {
 }
 
 // ---------- 标签页 ----------
-const TABS = ['IO', '供料', '事故', '曲线', '日志', '现场布局', '离线'];
+const TABS = ['IO', '供料', '加工设备', '事故', '曲线', '日志', '现场布局', '离线'];
 let tab = 'IO';
 
 function buildTabs() {
@@ -243,7 +248,7 @@ function buildTabs() {
 }
 
 const CLAWS: [ClawName, string][] = [['right', '右爪'], ['left', '左爪']];
-const SENSORS: [SensorName, string][] = [['rightDetect', '右检测'], ['leftDetect', '左检测'], ['finishSensor', '成品位传感器']];
+const SENSORS: [SensorName, string][] = [['rightDetect', '右检测'], ['leftDetect', '左检测'], ['finishSensor', '成品位传感器'], ['machineHasRotor', '加工设备有无工件（ON = 有工件）'], ['machineFault', '加工设备异常（ON = 异常）'], ['machineHome', '加工设备原位置（ON = 在原位）']];
 const MODES: [ForceMode, string][] = [['auto', '自动'], ['on', '强制 ON'], ['off', '强制 OFF']];
 
 function renderTab(rebuild: boolean) {
@@ -296,6 +301,9 @@ function renderTab(rebuild: boolean) {
       body.querySelector('[data-testid=flow-status]')!.textContent =
         `定时放料：${f.feederIntervalMs === null ? '关' : f.feederIntervalMs + ' ms'}；成品取走：${f.takeAwayDelayMs === null ? '手动' : f.takeAwayDelayMs + ' ms 后'}；转子 ${world.rotors.length} 个`;
     }
+  } else if (tab === '加工设备') {
+    if (rebuild || !body.querySelector('[data-machine]')) renderMachine(body);
+    if (world) updateMachine(body);
   } else if (tab === '事故') {
     if (rebuild || !body.querySelector('[data-accidents]')) {
       body.replaceChildren(el('div', { 'data-accidents': '1' }, ''));
@@ -361,6 +369,32 @@ function renderFlow(body: HTMLElement) {
   }
   box.append(pg);
   body.append(box);
+}
+
+// ---------- 虚拟加工设备 ----------
+const MACHINE_STATE: Record<string, string> = { idle: '空闲（原位）', processing: '加工中', done: '完成（原位）', fault: '异常', estop: '急停（原位）' };
+function renderMachine(body: HTMLElement) {
+  body.replaceChildren();
+  const box = el('div', { 'data-machine': '1' });
+  box.append(el('div', { class: 'machine-state', 'data-testid': 'machine-state' }), el('div', { 'data-testid': 'machine-remaining' }), el('div', { 'data-testid': 'machine-rotor' }));
+  const g = el('div', { class: 'grid2' });
+  const inject = el('button', { 'data-testid': 'machine-inject' }, '注入异常');
+  inject.addEventListener('click', () => send({ kind: 'injectFault' }));
+  const clear = el('button', { 'data-testid': 'machine-clear' }, '清除异常');
+  clear.addEventListener('click', () => send({ kind: 'clearFault' }));
+  g.append(inject, clear);
+  box.append(g, el('p', { class: 'hint' }, '单片机发 20ms 低脉冲（P2.4 启动、P2.3 急停）驱动设备。加工时长、有无工件/异常的有效电平在“现场布局”里设置；信号强制在 IO 标签页。'));
+  body.append(box);
+}
+function updateMachine(body: HTMLElement) {
+  if (!world) return;
+  const m = world.machine;
+  const q = (id: string) => body.querySelector(`[data-testid=${id}]`) as HTMLElement | null;
+  q('machine-state')!.textContent = MACHINE_STATE[m.state] ?? m.state;
+  q('machine-remaining')!.textContent = m.state === 'processing'
+    ? `剩余 ${(m.remainingMs / 1000).toFixed(1)} s / 共 ${(m.processMs / 1000).toFixed(1)} s`
+    : `加工时长 ${(m.processMs / 1000).toFixed(1)} s`;
+  q('machine-rotor')!.textContent = `设备内${m.hasRotor ? '有' : '没有'}转子；${m.home ? '在原位' : '不在原位'}`;
 }
 
 // ---------- 离线：录制与回放 ----------
@@ -474,7 +508,14 @@ function updateScreen() {
   const want = [0x0b, 0x24, 0x25].map((vp) => sc.vars.find((v) => v.vp === vp)).filter((v) => v);
   $('screenvars').textContent = want.map((v) => `${v!.name} ${v!.value}`).join(' · ');
 }
+function updateEstop() {
+  const b = $('estop');
+  const on = !!world?.estopPressed;
+  b.setAttribute('aria-pressed', String(on));
+  b.textContent = on ? '急停已按下（点击复位）' : '急停';
+}
 function updateStepBar() {
+  updateEstop();
   if (!session) return;
   $('step').dataset.mode = session.mode;
   if (world && world.screen.page === null) $('step').textContent = modeLabel();
@@ -509,6 +550,7 @@ const FIELDS: [string, string][] = [
   ['axes.x.stepsPerMm', 'X 步数/mm'], ['axes.x.minMm', 'X 最小行程 mm'], ['axes.x.maxMm', 'X 最大行程 mm'],
   ['axes.y1.stepsPerMm', 'Y1 步数/mm'], ['axes.y1.minMm', 'Y1 最小行程 mm'], ['axes.y1.maxMm', 'Y1 最大行程 mm'],
   ['startMm.x', 'X 上电位置 mm'], ['startMm.y1', 'Y1 上电位置 mm'], ['startMm.y2', 'Y2 上电位置 mm'],
+  ['machine.processMs', '加工时长 ms'], ['machine.hasRotorActiveLevel', '有无工件有效电平（固件原生 1）'], ['machine.faultActiveLevel', '异常有效电平（固件原生 1）'],
   ['axes.y2.stepsPerMm', 'Y2 步数/mm'], ['axes.y2.minMm', 'Y2 最小行程 mm'], ['axes.y2.maxMm', 'Y2 最大行程 mm'],
 ];
 const getPath = (o: any, p: string) => p.split('.').reduce((a, k) => a[k], o);
@@ -568,6 +610,7 @@ function connect() {
   };
 }
 
+$('estop').addEventListener('click', () => world && send({ kind: 'setEstop', pressed: !world.estopPressed }));
 buildCards();
 buildTabs();
 setupViewGestures();

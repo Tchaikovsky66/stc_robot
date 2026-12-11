@@ -74,7 +74,7 @@ test('非法布局返回错误消息而不是崩溃', async () => {
 
 // ---- 桥接板接入 ----
 import { encode, createDecoder } from '../src/core/protocol.ts';
-import { OUTPUTS, SAFE_OUTPUTS } from '../src/core/io.ts';
+import { MACHINE_OUTPUT_MASK, OUTPUTS, SAFE_OUTPUTS } from '../src/core/io.ts';
 import type { RawPort } from '../src/bridge-link.ts';
 
 test('桥接板：上行快照推到网页，限位按布局回送到串口，掉线重连后恢复', async () => {
@@ -114,7 +114,7 @@ test('桥接板：上行快照推到网页，限位按布局回送到串口，�
     throw new Error('没有收到期望的回送帧');
   };
   const y1Bit = OUTPUTS.findIndex((o) => o.name === 'y1Limit');
-  assert.equal(await lastOutputs((o) => ((o >> y1Bit) & 1) === 0), SAFE_OUTPUTS & ~(1 << y1Bit) & ~(1 << OUTPUTS.findIndex((o) => o.name === 'y2Limit')));
+  assert.equal(await lastOutputs((o) => ((o >> y1Bit) & 1) === 0), SAFE_OUTPUTS & ~MACHINE_OUTPUT_MASK & ~(1 << y1Bit) & ~(1 << OUTPUTS.findIndex((o) => o.name === 'y2Limit')));
 
   // 掉线：网页看到断开；重连后新数据继续更新
   ports[0]!.onClose();

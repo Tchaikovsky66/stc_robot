@@ -3,6 +3,7 @@ import { type AxisName, type Layout, validateLayout, withDefaults } from './layo
 import { createDecoder, type BridgeMessage } from './protocol.ts';
 import { createRotorStore, laserReading, rotorGeometry, clawWorldX, type ClawName, type RotorPlace, type RotorState, type StationName } from './rotors.ts';
 import { createMotionTracker, type MotionView } from './motion.ts';
+import { createMachine, type MachineView } from './machine.ts';
 import { createScreenListener, type ScreenState } from './screen.ts';
 import { INPUTS, OUTPUTS, SAFE_OUTPUTS, outputBit, type InputName } from './io.ts';
 
@@ -10,7 +11,8 @@ export type { ClawName, RotorState, StationName } from './rotors.ts';
 export type Preset = 'empty' | 'pickupLoaded' | 'finishOccupied' | 'pickupAndFinish';
 /** 强制来料：持续多久把加工设备三路握手信号拉低（固件需连续 20ms） */
 export const FORCE_INCOMING_MS = 100;
-export type SensorName = 'rightDetect' | 'leftDetect' | 'finishSensor';
+export type SensorName = 'rightDetect' | 'leftDetect' | 'finishSensor' | 'machineHasRotor' | 'machineFault' | 'machineHome';
+const SENSOR_NAMES: SensorName[] = ['rightDetect', 'leftDetect', 'finishSensor', 'machineHasRotor', 'machineFault', 'machineHome'];
 export type ForceMode = 'auto' | 'on' | 'off';
 
 export type SimInput = { t: number } & (
@@ -26,6 +28,10 @@ export type SimInput = { t: number } & (
   | { kind: 'setFeeder'; intervalMs: number | null } // 定时放料；null 关闭
   | { kind: 'takeFinished' } // 下游立即取走成品位转子
   | { kind: 'setTakeAway'; delayMs: number | null } // 成品位有转子后延时取走；null 关闭
+  | { kind: 'injectFault' } // 虚拟加工设备：注入异常
+  | { kind: 'clearFault' }
+  | { kind: 'setEstop'; pressed: boolean } // 网页急停：true = 拉低单片机急停输入（锁定，直到再次松开）
+  | { kind: 'setMachine'; machine: MachineView } // 整体恢复加工设备状态（录制起点补录）
   | { kind: 'forceIncoming' } // 等待来料时强制继续
   | { kind: 'setRotors'; rotors: { id: number; place: RotorPlace; since: number }[] } // 整体恢复转子（录制起点补录）
   | { kind: 'preset'; name: Preset } // 预置场景，用于独立验收传感器
@@ -70,7 +76,16 @@ export interface FlowState {
   forceIncomingUntil: number | null;
 }
 
+export interface MachineWorld extends MachineView {
+  /** 加工设备里是否有转子（= 加工位工位上有转子） */
+  hasRotor: boolean;
+  processMs: number;
+}
+
 export interface WorldState {
+  machine: MachineWorld;
+  /** 网页急停是否按下（单片机急停输入被拉低） */
+  estopPressed: boolean;
   rotors: RotorState[];
   accidents: Accident[];
   /** 虚拟防撞传感器状态（true = 已触发）；回送输出位仅预留 */
@@ -103,7 +118,9 @@ export function createSimulation(initial: Layout): Simulation {
   let t = 0;
   const steps: Record<AxisName, number> = { x: 0, y1: 0, y2: 0 };
   const claws: Record<ClawName, boolean> = { right: false, left: false };
-  const forced: Record<SensorName, ForceMode> = { rightDetect: 'auto', leftDetect: 'auto', finishSensor: 'auto' };
+  const forced = Object.fromEntries(SENSOR_NAMES.map((n) => [n, 'auto'])) as Record<SensorName, ForceMode>;
+  const machine = createMachine();
+  let estopPressed = false;
 
   const mmOf = (axis: AxisName) => layout.startMm[axis] + steps[axis] / layout.axes[axis].stepsPerMm;
   const stepsOf = (axis: AxisName, mm: number) => Math.round((mm - layout.startMm[axis]) * layout.axes[axis].stepsPerMm);
@@ -219,6 +236,7 @@ export function createSimulation(initial: Layout): Simulation {
       if (r && t >= r.since + flow.takeAwayDelayMs) takeFinished();
     }
     if (flow.forceIncomingUntil !== null && t >= flow.forceIncomingUntil) flow.forceIncomingUntil = null;
+    machine.advance(t);
   };
 
   const motion = createMotionTracker({ stepsPerMm: (a) => layout.axes[a].stepsPerMm });
@@ -246,6 +264,21 @@ export function createSimulation(initial: Layout): Simulation {
       if ((changed >> i) & 1) setClawState(c, ((bits >> i) & 1) === 1);
     }
   };
+  // 握手脉冲：单片机引脚空闲为 1，20ms 低脉冲；在 1 -> 0 的下降沿触发（边沿事件或快照里看到都算）
+  const HANDSHAKE_IDLE = (1 << INPUTS.findIndex((i) => i.name === 'machineEstop')) | (1 << INPUTS.findIndex((i) => i.name === 'machineStart'));
+  let lastHandshake = HANDSHAKE_IDLE;
+  const syncHandshake = (bits: number) => {
+    const fell = lastHandshake & ~bits & HANDSHAKE_IDLE;
+    lastHandshake = bits & HANDSHAKE_IDLE;
+    if (fell & (1 << INPUTS.findIndex((i) => i.name === 'machineEstop'))) {
+      machine.estop();
+      log('加工设备收到急停：中止并回原位');
+    }
+    if (fell & (1 << INPUTS.findIndex((i) => i.name === 'machineStart'))) {
+      if (machine.start(t, layout.machine.processMs)) log(`加工设备收到启动：开始加工 ${layout.machine.processMs}ms`);
+      else log('加工设备忽略启动信号：正在加工或处于异常');
+    }
+  };
   const onMessage = (m: BridgeMessage) => {
     switch (m.type) {
       case 'snapshot': {
@@ -253,6 +286,7 @@ export function createSimulation(initial: Layout): Simulation {
         steps.x = m.x; steps.y1 = m.y1; steps.y2 = m.y2;
         inputs = m.inputs;
         syncClaws(m.inputs);
+        syncHandshake(m.inputs);
         motion.push(unwrapUs(m.tUs) / 1000, { x: m.x, y1: m.y1, y2: m.y2 });
         bridge.snapshots++;
         bridge.lastSnapshotT = t;
@@ -263,6 +297,7 @@ export function createSimulation(initial: Layout): Simulation {
         const us = unwrapUs(m.tUs);
         inputs = m.inputs;
         syncClaws(m.inputs);
+        syncHandshake(m.inputs);
         INPUTS.forEach((inp, i) => {
           if ((m.changed >> i) & 1) {
             bridge.edges.push({ tUs: us, name: inp.name, level: ((m.inputs >> i) & 1) as 0 | 1 });
@@ -281,33 +316,43 @@ export function createSimulation(initial: Layout): Simulation {
   };
 
   const EPS = 1e-9;
-  const forceBit = (name: SensorName): 0 | 1 | undefined => (forced[name] === 'on' ? 0 : forced[name] === 'off' ? 1 : undefined);
+  const ACTIVE_ZERO = 0;
+  /** 信号"有效"时的电平：除加工设备有无工件/异常外一律 0 有效 */
+  const activeLevel = (name: SensorName): 0 | 1 =>
+    name === 'machineHasRotor' ? layout.machine.hasRotorActiveLevel : name === 'machineFault' ? layout.machine.faultActiveLevel : ACTIVE_ZERO;
 
-  /** 按布局与世界状态计算 12 路回送输出；0 有效 */
+  /** 按布局与世界状态计算 12 路回送输出 */
   const computeOutputs = (): number => {
     let out = SAFE_OUTPUTS;
-    const clear = (name: (typeof OUTPUTS)[number]['name']) => { out &= ~(1 << outputBit(name)); };
+    const set = (name: (typeof OUTPUTS)[number]['name'], level: 0 | 1) => { out = level ? out | (1 << outputBit(name)) : out & ~(1 << outputBit(name)); };
     // 没收到过桥接板快照时位置未知，限位保持未触发（安全默认）
     if (bridge.snapshots > 0) {
-      if (mmOf('x') <= layout.limits.xRight + EPS) clear('xRightLimit');
-      if (mmOf('x') >= layout.limits.xLeft - EPS) clear('xLeftLimit');
-      if (mmOf('y1') <= EPS) clear('y1Limit');
-      if (mmOf('y2') <= EPS) clear('y2Limit');
+      if (mmOf('x') <= layout.limits.xRight + EPS) set('xRightLimit', 0);
+      if (mmOf('x') >= layout.limits.xLeft - EPS) set('xLeftLimit', 0);
+      if (mmOf('y1') <= EPS) set('y1Limit', 0);
+      if (mmOf('y2') <= EPS) set('y2Limit', 0);
     }
     const rotors = rotorStates();
     const mm = mmAll();
+    const mv = machine.view();
     const auto: Record<SensorName, boolean> = {
       rightDetect: laserReading(layout, rotors, clawWorldX(layout, 'right', mm.x) - layout.laser.offsetRight, mm.y1) !== null,
       leftDetect: laserReading(layout, rotors, clawWorldX(layout, 'left', mm.x) + layout.laser.offsetRight, mm.y2) !== null,
       finishSensor: rotors.some((r) => r.place.kind === 'station' && r.place.station === 'finish'),
+      machineHasRotor: rotors.some((r) => r.place.kind === 'station' && r.place.station === 'process'),
+      machineFault: mv.state === 'fault',
+      machineHome: mv.home,
     };
-    for (const s of ['rightDetect', 'leftDetect', 'finishSensor'] as const) {
-      const f = forceBit(s);
-      if (f === 0 || (f === undefined && auto[s])) clear(s);
+    for (const s of SENSOR_NAMES) {
+      const f = forced[s];
+      const isActive = f === 'on' || (f === 'auto' && auto[s]);
+      set(s, isActive ? activeLevel(s) : ((1 - activeLevel(s)) as 0 | 1));
     }
+    // 强制来料（固件「模拟下一步」后门）：暂时把三路握手信号同时拉低，盖过设备状态与 IO 强制
     if (flow.forceIncomingUntil !== null) {
-      clear('machineHasRotor'); clear('machineFault'); clear('machineHome');
+      set('machineHasRotor', 0); set('machineFault', 0); set('machineHome', 0);
     }
+    if (estopPressed) set('estop', 0);
     return out;
   };
 
@@ -331,6 +376,21 @@ export function createSimulation(initial: Layout): Simulation {
           break;
         case 'setTakeAway':
           flow.takeAwayDelayMs = input.delayMs;
+          break;
+        case 'injectFault':
+          machine.injectFault();
+          log('加工设备：注入异常');
+          break;
+        case 'clearFault':
+          machine.clearFault();
+          log('加工设备：异常已清除');
+          break;
+        case 'setEstop':
+          if (estopPressed !== input.pressed) log(input.pressed ? '网页急停：按下（单片机急停输入拉低）' : '网页急停：松开');
+          estopPressed = input.pressed;
+          break;
+        case 'setMachine':
+          machine.restore(input.machine, t);
           break;
         case 'forceIncoming':
           flow.forceIncomingUntil = t + FORCE_INCOMING_MS;
@@ -372,6 +432,7 @@ export function createSimulation(initial: Layout): Simulation {
         }
         case 'link':
           bridge.link = input.up;
+          lastHandshake = HANDSHAKE_IDLE;
           decoder.reset();
           break;
         case 'setLayout': {
@@ -391,7 +452,10 @@ export function createSimulation(initial: Layout): Simulation {
         ...INPUTS.map((e, i): IoEntry => ({ ...e, dir: 'in', level: inputs === null ? null : (((inputs >> i) & 1) as 0 | 1) })),
         ...OUTPUTS.map((e, i): IoEntry => ({ ...e, dir: 'out', level: ((out >> i) & 1) as 0 | 1 })),
       ];
+      const mv = machine.view();
       return {
+        machine: { ...mv, hasRotor: rotorStates().some((r) => r.place.kind === 'station' && r.place.station === 'process'), processMs: layout.machine.processMs },
+        estopPressed,
         rotors: rotorStates(), accidents: accidents.map((a) => ({ ...a, world: { ...a.world } })), antiCollision: mmOf('x') >= layout.antiCollisionX, events: events.map((e) => ({ ...e })), flow: { ...flow },
         t, axes: { x: axis('x'), y1: axis('y1'), y2: axis('y2') }, claws: { ...claws }, forced: { ...forced },
         bridge: { ...bridge, edges: bridge.edges.map((e) => ({ ...e })) }, screen: screen.state(), io, motion: motion.view(),
